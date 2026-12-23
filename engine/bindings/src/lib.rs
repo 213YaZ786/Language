@@ -32,8 +32,10 @@ pub(crate) fn init_logging() {
             .with_filter(filter)
             .with_tag("rust-bindings"),
     );
-    std::panic::set_hook(Box::new(|info| {
-        log::error!("rust panic: {info}");
+    // The place only: a panic's message can quote the text being translated.
+    std::panic::set_hook(Box::new(|info| match info.location() {
+        Some(place) => log::error!("rust panic at {}:{}", place.file(), place.line()),
+        None => log::error!("rust panic"),
     }));
 }
 
