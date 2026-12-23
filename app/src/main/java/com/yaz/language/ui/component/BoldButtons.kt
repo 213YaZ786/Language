@@ -103,7 +103,7 @@ fun BoldButton(
         val tonal = glass.quiet && !filled
         val containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (glass.dark) 0.30f else 0.42f)
         val pane = if (!glass.quiet) glass else remember(glass, containerColor, tonal) {
-            GlassLook(glass.dark, glass.ground, glass.halos, zoneTint = if (tonal) containerColor else glass.floatTint, floatTint = glass.floatTint, accentTint = glass.accentTint, quiet = true)
+            GlassLook(glass.dark, glass.ground, glass.halos, zoneTint = if (tonal) containerColor else glass.floatTint, floatTint = glass.floatTint, accentTint = glass.accentTint, quiet = true, liquidZones = false)
         }
         // A filled one by night: Material's container pair, primaryContainer under onPrimaryContainer, as by day (the night's
         // primary wash at 0.45 left every role of the scheme under 4.5:1 for its label: onSurface 3.97:1 on a zone; the pair
@@ -178,7 +178,7 @@ fun QuietButton(
     if (glass != null) {
         // Quiet: the floating tint, as before the card's tone came to the zones (a text button has no container of its own).
         val pane = if (!glass.quiet) glass else remember(glass) {
-            GlassLook(glass.dark, glass.ground, glass.halos, zoneTint = glass.floatTint, floatTint = glass.floatTint, accentTint = glass.accentTint, quiet = true)
+            GlassLook(glass.dark, glass.ground, glass.halos, zoneTint = glass.floatTint, floatTint = glass.floatTint, accentTint = glass.accentTint, quiet = true, liquidZones = false)
         }
         GlassTarget(modifier) {
             TextButton(
@@ -228,7 +228,7 @@ fun BoldIconButton(
         // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/FilledTonalButtonTokens.kt#ContainerColor
         val containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (glass.dark) 0.30f else 0.42f)
         val pane = if (!glass.quiet) glass else remember(glass, containerColor) {
-            GlassLook(glass.dark, glass.ground, glass.halos, zoneTint = containerColor, floatTint = glass.floatTint, accentTint = glass.accentTint, quiet = true)
+            GlassLook(glass.dark, glass.ground, glass.halos, zoneTint = containerColor, floatTint = glass.floatTint, accentTint = glass.accentTint, quiet = true, liquidZones = false)
         }
         GlassTarget(modifier) {
             IconButton(

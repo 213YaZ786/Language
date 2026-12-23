@@ -1,24 +1,30 @@
 package com.yaz.language.ui.component
 
+import com.yaz.language.ui.glass.GlassLook
 import com.yaz.language.ui.glass.LocalGlass
 import com.yaz.language.ui.glass.glassZone
 import com.yaz.language.ui.theme.zone
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.toArgb
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.sqrt
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -46,9 +52,11 @@ fun ZoneSurface(
     content: @Composable () -> Unit
 ) {
     val glass = LocalGlass.current
+    val scheme = MaterialTheme.colorScheme
+    val wash = if (glass != null && accent) remember(glass, scheme) { chosenWash(glass, scheme) } else Color.Transparent
     val look = when {
         glass == null -> modifier
-        accent -> modifier.glassZone(shape, glass).background(glass.accentTint, shape)
+        accent -> modifier.glassZone(shape, glass).background(wash, shape)
         else -> modifier.glassZone(shape, glass)
     }
     // Without glass a chosen zone takes Material's container pair: primaryContainer, its content onPrimaryContainer, as
@@ -66,7 +74,7 @@ fun ZoneSurface(
     val text = when {
         glass == null -> contentColorFor(backgroundColor)
         accent -> readableOn(
-            washedGround(glass.ground, glass.accentTint),
+            washedGround(glass.ground, wash),
             MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.onPrimaryContainer
         )
         else -> MaterialTheme.colorScheme.onSurface
@@ -150,6 +158,37 @@ internal fun readableOver(
     val composited = readableOn(background, foreground, other)
     if (third == null || calculateContrast(composited.copy(alpha = 1f), background) >= ratio) return composited
     return readableOn(background, composited, third)
+}
+
+/**
+ * The euclidean distance between two colours in CIE Lab (CIE76): androidx's ColorUtils.distanceEuclidean on Compose's
+ * Color, its Lab by convert(ColorSpaces.CieLab), the components L, a, b (as Harmonic-HN's perceptualColorDistance).
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/core/core/src/main/java/androidx/core/graphics/ColorUtils.java#distanceEuclidean
+ */
+internal fun distanceEuclidean(labX: Color, labY: Color): Double {
+    val x = labX.convert(ColorSpaces.CieLab)
+    val y = labY.convert(ColorSpaces.CieLab)
+    return sqrt(
+        (x.red - y.red).toDouble().pow(2.0) +
+            (x.green - y.green).toDouble().pow(2.0) +
+            (x.blue - y.blue).toDouble().pow(2.0)
+    )
+}
+
+/** The least distanceEuclidean between a chosen zone and an unchosen one for the choice to be seen. */
+internal const val CHOSEN_DISTANCE = 10.0
+
+/**
+ * The wash of a chosen zone in glass: the glass look's accentTint while the zone washed with it stands at least
+ * CHOSEN_DISTANCE from the unchosen one (the zoneTint over the ground), else the accentTint this kit's glassLookOf
+ * (ui/glass) gives by night, the scheme's primary at 0.30. A pale palette's primaryContainer barely showed by day
+ * (the user, 2026-12-23). The test on distance is distanceEuclidean's.
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/core/core/src/main/java/androidx/core/graphics/ColorUtils.java#distanceEuclidean
+ */
+internal fun chosenWash(glass: GlassLook, scheme: ColorScheme): Color {
+    val unchosen = washedGround(glass.ground, glass.zoneTint)
+    val chosen = washedGround(glass.ground, glass.zoneTint, glass.accentTint)
+    return if (distanceEuclidean(chosen, unchosen) >= CHOSEN_DISTANCE) glass.accentTint else scheme.primary.copy(alpha = 0.30f)
 }
 
 /**

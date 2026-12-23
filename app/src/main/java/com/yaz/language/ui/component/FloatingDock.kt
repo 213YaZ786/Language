@@ -110,10 +110,10 @@ fun FloatingDock(
     val glass = look != null && backdrop != null
     val dockElevation = FloatingToolbarDefaults.ContainerExpandedElevation
     val toolbarColors = FloatingToolbarDefaults.standardFloatingToolbarColors()
-    // The drop: by night the accent tint, by day a pale wash of the accent on the ground's side whatever the wallpaper
-    // (groundSide), the chosen icon by its ratio against it (readableOver, point 169).
+    // The drop: the wash of a chosen zone (ZoneSurface's chosenWash: the accent tint while it is seen, else the accent),
+    // the chosen icon by its ratio against it (readableOver, point 169).
     val scheme = MaterialTheme.colorScheme
-    val dropTint = if (!glass) null else if (look!!.dark) look.accentTint else groundSide(scheme.primaryContainer, scheme.onPrimaryContainer, false).copy(alpha = 0.42f)
+    val dropTint = if (!glass) null else chosenWash(look!!, scheme)
     val chosenTint = if (!glass) {
         scheme.onSecondaryContainer
     } else {
@@ -147,7 +147,7 @@ fun FloatingDock(
                     )
                     .then(
                         if (glass) {
-                            // By day a pale wash of the accent, whatever the wallpaper: the dark icon on it stays clear.
+                            // The wash chosen above (dropTint): the icon on it is read by readableOver.
                             Modifier.glassFloating(backdrop!!, CircleShape, look!!, tint = dropTint!!, lens = 1.6f)
                         } else {
                             Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer)

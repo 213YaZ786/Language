@@ -1,0 +1,3 @@
+# file | part of the call | reason | https source, or the user and a date (read by MotionOnSchemeTest)
+ui/component/LoadingMark.kt | LOOP_MILLIS | the mark's loop keeps its own linear time: a spring settles and stops | https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+recognize/RecognizePanel.kt | animateScrollTo( | a scroll to the last words heard, ScrollState's own spring | https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/Scroll.kt

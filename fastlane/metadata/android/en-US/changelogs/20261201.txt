@@ -1,0 +1,5 @@
+New
+Cards let the wallpaper's colour through, as in our other apps.
+Fixes
+Animations follow Android's own motion.
+A chosen tile is clearly filled, whatever the phone's colours.

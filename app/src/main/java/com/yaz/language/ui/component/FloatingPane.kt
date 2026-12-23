@@ -237,6 +237,8 @@ fun FloatingAction(icon: ImageVector, label: String, onClick: () -> Unit, tint: 
  * scroll edge, so text never runs under the title: nothing fades at rest, the
  * fade grows with the scroll over the header's height (ScrollView's fading edge
  * strength); the glass panes still bend it whole.
+ * A header that holds nothing under the status bar (`top = {}`) fades nothing, as ScrollView's edge strength is 0
+ * when there is nothing to fade (https://raw.githubusercontent.com/LineageOS/android_frameworks_base/lineage-23.0/core/java/android/widget/ScrollView.java#getTopFadingEdgeStrength).
  * Every list inside bounces at its ends, see [ProvideBounce].
  *
  * With a [largeTitle] (off by default) the header gains a large centred title under the
@@ -315,9 +317,10 @@ fun FloatingFrame(
             }
         }
     }
+    val statusBarTop = WindowInsets.statusBars.getTop(density)
     val edgeStrength: () -> Float = {
         val fade = with(density) { headerNow().toPx() }
-        if (fade <= 0f) 0f else (scrolled.floatValue / fade).coerceIn(0f, 1f)
+        if (fade.roundToInt() <= statusBarTop) 0f else (scrolled.floatValue / fade).coerceIn(0f, 1f)
     }
     // A drag on the header or on a floating piece drives the content's own state, as a drag on the
     // content does (see the doc above). Scrollable.kt's ScrollableDefaults.reverseDirection and flingBehavior.

@@ -67,7 +67,15 @@ fun SearchPill(
         Icon(AppIcons.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
     }
     val cross: @Composable RowScope.() -> Unit = {
-        AnimatedVisibility(visible = value.isNotEmpty() || onClose != null, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
+        // The cross on the theme's scheme: its size on fastSpatialSpec, its opacity on fastEffectsSpec.
+        // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+        // not ported: expressive (platform: the app's theme supplies it)
+        val motion = MaterialTheme.motionScheme
+        AnimatedVisibility(
+            visible = value.isNotEmpty() || onClose != null,
+            enter = scaleIn(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
+            exit = scaleOut(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec())
+        ) {
             IconButton(onClick = {
                 haptics.tick()
                 if (value.isNotEmpty()) onChange("") else onClose?.invoke()

@@ -323,7 +323,11 @@ private fun EngineChoices(speech: SpeechUi, networkAllowed: Boolean, actions: Mo
                     is SpeechModel.State.Fetching -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         var shown by remember { mutableStateOf(false) }
                         LaunchedEffect(Unit) { shown = true }
-                        AnimatedVisibility(shown, enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec())) {
+                        AnimatedVisibility(
+                            visible = shown,
+                            enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+                            exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.defaultEffectsSpec())
+                        ) {
                             LinearWavyProgress(progress = { state.done }, modifier = Modifier.fillMaxWidth())
                         }
                         Text(stringResource(R.string.whisper_fetching, name, (state.done * 100).toInt()))
@@ -417,7 +421,8 @@ private fun LanguageRowView(
                 Text(summary, color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                 AnimatedVisibility(
                     visible = progress != null && !english,
-                    enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec())
+                    enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+                    exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.defaultEffectsSpec())
                 ) {
                     LinearWavyProgress(progress = { progress ?: 1f }, modifier = Modifier.fillMaxWidth())
                 }
