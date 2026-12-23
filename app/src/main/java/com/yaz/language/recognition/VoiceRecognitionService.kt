@@ -143,7 +143,9 @@ class VoiceRecognitionService : RecognitionService() {
         private val words = StringBuilder()
         private val parts = ArrayList<Parcelable>()
         private var began = false
+        private var speaking = false
         private var over = false
+        private var stopListening = false
 
         suspend fun begin() {
             val asked = Extras.language(intent)
@@ -152,9 +154,20 @@ class VoiceRecognitionService : RecognitionService() {
             val handed = streamOf(intent)
             if (handed.bad) return fail(SpeechRecognizer.ERROR_AUDIO)
             val stream = handed.source
-            val engine = chooseEngine(language, stream != null) ?: run {
+            val engine = speech.engine(language, stream != null)
+            // Asked about meanwhile: a cancel opens nothing, a stop before the start ends the session as one with
+            // nothing said (Transcribro's onCancel and onStopListening, see above)
+            if (over) {
+                stream?.release()
+                return
+            }
+            if (engine == null) {
                 stream?.release()
                 return fail(SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE)
+            }
+            if (stopListening) {
+                stream?.release()
+                return stopped(Dictation.Why.USER)
             }
             val source = when {
                 engine == Dictation.Engine.SYSTEM -> null
@@ -174,23 +187,11 @@ class VoiceRecognitionService : RecognitionService() {
             if (!started) fail(SpeechRecognizer.ERROR_RECOGNIZER_BUSY)
         }
 
-        /**
-         * The phone's own recognizer when it has the language asked (the phone's) and the sound is the microphone's;
-         * whisper when its model is here; else none. The order is VoiceSpeech.engine's (Keyboard's DictationController).
-         */
-        private suspend fun chooseEngine(language: Locale, stream: Boolean): Dictation.Engine? {
-            val chosen = speech.engine()
-            val whisperReady = Whisper.loaded && speech.model.state.value == SpeechModel.State.Ready && speech.model.file.exists()
-            val phoneLanguage = language.language == speech.language().language
-            return when {
-                chosen == Dictation.Engine.SYSTEM && !stream && phoneLanguage -> Dictation.Engine.SYSTEM
-                whisperReady -> Dictation.Engine.WHISPER
-                chosen == Dictation.Engine.SYSTEM && !stream -> Dictation.Engine.SYSTEM
-                else -> null
-            }
+        // https://raw.githubusercontent.com/soupslurpr/Transcribro/main/app/src/main/kotlin/dev/soupslurpr/transcribro/recognitionservice/MainRecognitionService.kt#onStopListening
+        fun stop() {
+            stopListening = true
+            dictation.stop(true)
         }
-
-        fun stop() = dictation.stop(true)
 
         fun cancel() {
             over = true
@@ -199,8 +200,24 @@ class VoiceRecognitionService : RecognitionService() {
         }
 
         override fun partial(text: String) {
-            speech()
+            if (!began) beginningOfSpeech()
             if (partials) safely { callback.partialResults(bundle(joined(text))) }
+        }
+
+        // At the detector's start and end of each utterance (RecognitionService.Callback beginningOfSpeech and
+        // endOfSpeech), as Transcribro's service calls them
+        // https://raw.githubusercontent.com/soupslurpr/Transcribro/main/app/src/main/kotlin/dev/soupslurpr/transcribro/recognitionservice/MainRecognitionService.kt#onStartListening
+        override fun beginningOfSpeech() {
+            if (over || speaking) return
+            speaking = true
+            began = true
+            safely { callback.beginningOfSpeech() }
+        }
+
+        override fun endOfSpeech() {
+            if (over || !speaking) return
+            speaking = false
+            safely { callback.endOfSpeech() }
         }
 
         override fun committed(text: String) = commit(text, emptyList())
@@ -214,7 +231,8 @@ class VoiceRecognitionService : RecognitionService() {
         }
 
         private fun commit(text: String, phraseParts: List<Parcelable>) {
-            speech()
+            // An engine that gave words without telling speech began
+            if (!began) beginningOfSpeech()
             if (words.isNotEmpty()) words.append(' ')
             words.append(text)
             if (segmented && Build.VERSION.SDK_INT >= 33) safely { callback.segmentResults(bundle(text, phraseParts)) }
@@ -239,8 +257,8 @@ class VoiceRecognitionService : RecognitionService() {
 
         override fun stopped(why: Dictation.Why) {
             if (over) return
+            endOfSpeech()
             over = true
-            if (began) safely { callback.endOfSpeech() }
             when {
                 segmented && Build.VERSION.SDK_INT >= 33 && why != Dictation.Why.FAILED &&
                     why != Dictation.Why.UNAVAILABLE && why != Dictation.Why.NO_MICROPHONE_RIGHT ->
@@ -249,12 +267,6 @@ class VoiceRecognitionService : RecognitionService() {
                 else -> safely { callback.error(errorFor(why)) }
             }
             finish()
-        }
-
-        private fun speech() {
-            if (began || over) return
-            began = true
-            safely { callback.beginningOfSpeech() }
         }
 
         private fun joined(partial: String) = if (words.isEmpty()) partial else "$words $partial"

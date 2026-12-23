@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
 import android.speech.RecognizerIntent
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -29,9 +30,15 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.withResumed
 import com.yaz.language.MainActivity
 import com.yaz.language.core.VoiceSpeech
+import com.yaz.language.core.common.AdvancedProtection
+import com.yaz.language.core.common.setSecureScreen
+import com.yaz.language.data.settings.SettingsStore
 import com.yaz.language.feature.home.Phase
+import com.yaz.language.translate.aidl.TranslateGuards
+import com.yaz.language.ui.component.LocalLeftHanded
 import com.yaz.language.ui.component.rememberHaptics
 import com.yaz.language.ui.glass.LocalGlass
 import com.yaz.language.ui.glass.rememberGlassLook
@@ -48,12 +55,15 @@ import org.koin.androidx.viewmodel.ext.android.viewModel
  * the result, and to EXTRA_RESULTS_PENDINGINTENT with EXTRA_RESULTS_PENDINGINTENT_BUNDLE's extras)
  * https://github.com/soupslurpr/Transcribro/blob/main/app/src/main/kotlin/dev/soupslurpr/transcribro/ui/action_recognize_speech/ActionRecognizeSpeechScreen.kt
  * The window is translucent and handles its configuration changes, so a turn of the screen never stops listening
- * (Transcribro issue 85). Leaving it cancels the dictation: no microphone is left open.
+ * (Transcribro issue 85). Leaving the front cuts the microphone and hands nothing back; the words shown stay and a tap
+ * on the mic goes on. Other apps' overlays are hidden over it, and under Android's Advanced Protection it is kept out
+ * of screenshots.
  * The state lives in RecognizeViewModel, the sheet in RecognizePanel.
  */
 class RecognizeActivity : ComponentActivity() {
 
     private val speech: VoiceSpeech by inject()
+    private val store: SettingsStore by inject()
     private val model: RecognizeViewModel by viewModel()
     private val shown = MutableTransitionState(false)
     private var closing by mutableStateOf(false)
@@ -68,9 +78,18 @@ class RecognizeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // No other app's floating window over the panel: nothing can lay a false button on the mic, or hide that it
+        // listens https://github.com/LineageOS/android_frameworks_base/blob/lineage-23.0/core/java/android/view/Window.java#setHideOverlayWindows
+        window.setHideOverlayWindows(true)
+        window.setSecureScreen(AdvancedProtection.isOn(this))
         asked = Asked.of(this, intent, speech.language())
-        // The words, once the dictation ends with some, go back to the caller.
-        lifecycleScope.launch { deliver(model.result.filterNotNull().first()) }
+        // The words, once the dictation ends with some, go back to the caller: when the panel is in front, so words
+        // written out after the screen went off or Home are kept until it is back (Transcribro keeps its results
+        // until they are sent)
+        lifecycleScope.launch {
+            val words = model.result.filterNotNull().first()
+            withResumed { deliver(words) }
+        }
         setContent { Panel() }
         if (savedInstanceState == null) begin()
     }
@@ -81,10 +100,14 @@ class RecognizeActivity : ComponentActivity() {
         if (model.problem.value == Problem.MICROPHONE && granted()) begin()
     }
 
-    // The panel is no longer in front: nothing keeps listening.
-    override fun onStop() {
-        if (!isFinishing) model.stop(false)
-        super.onStop()
+    // The panel is no longer in front (another window over it, Home, the screen off): forcibly stop recording on pause,
+    // as AOSP Messaging's AudioRecordView does. The words shown stay and nothing is handed back; words being written
+    // out, the microphone closed, are left to finish. Before the system's question for the microphone nothing records
+    // yet, so its answer still starts listening.
+    // https://github.com/LineageOS/android_packages_apps_Messaging/blob/lineage-23.0/src/com/android/messaging/ui/mediapicker/AudioRecordView.java#onPause
+    override fun onPause() {
+        if (model.heard.value.phase != Phase.STOPPING) model.stop(false)
+        super.onPause()
     }
 
     private fun granted() =
@@ -109,7 +132,7 @@ class RecognizeActivity : ComponentActivity() {
         when (model.problem.value) {
             Problem.MICROPHONE -> startActivity(VoiceSpeech.appSettingsIntent(this))
             Problem.ENGINE -> {
-                startActivity(Intent(this, MainActivity::class.java))
+                startActivity(Intent(this, MainActivity::class.java).putExtra(TranslateGuards.EXTRA_OPEN_MODELS, true))
                 cancel()
             }
             null -> begin()
@@ -147,13 +170,16 @@ class RecognizeActivity : ComponentActivity() {
         }.getOrNull()
         if (pending != null) {
             val bundle = runCatching { intent.getBundleExtra(RecognizerIntent.EXTRA_RESULTS_PENDINGINTENT_BUNDLE) }.getOrNull()
-            val fill = Intent(results)
-            if (bundle != null) {
-                fill.putExtras(Bundle(bundle).apply {
-                    putStringArrayList(RecognizerIntent.EXTRA_RESULTS, transcripts)
-                    putFloatArray(RecognizerIntent.EXTRA_CONFIDENCE_SCORES, scores)
-                })
-            }
+            // The caller's bundle is opened as it is added to: one that cannot be read (it names the sender's own
+            // Parcelable) is left out, the words go alone
+            val fill = runCatching {
+                Intent(results).apply {
+                    if (bundle != null) putExtras(Bundle(bundle).apply {
+                        putStringArrayList(RecognizerIntent.EXTRA_RESULTS, transcripts)
+                        putFloatArray(RecognizerIntent.EXTRA_CONFIDENCE_SCORES, scores)
+                    })
+                }
+            }.getOrElse { Intent(results) }
             try {
                 pending.send(this, RESULT_OK, fill)
             } catch (gone: PendingIntent.CanceledException) {
@@ -180,7 +206,8 @@ class RecognizeActivity : ComponentActivity() {
         }
         AppTheme(darkTheme = dark) {
             val look = rememberGlassLook(MaterialTheme.colorScheme, true)
-            CompositionLocalProvider(LocalGlass provides look, LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+            val hand = LocalLeftHanded provides store.current.leftHanded
+            CompositionLocalProvider(LocalGlass provides look, LocalContentColor provides MaterialTheme.colorScheme.onBackground, hand) {
                 val heard by model.heard.collectAsState()
                 val problem by model.problem.collectAsState()
                 val haptics = rememberHaptics()
@@ -203,6 +230,13 @@ class RecognizeActivity : ComponentActivity() {
                     }
                 }
                 LaunchedEffect(heard.note) { if (heard.note != null) haptics.reject() }
+
+                // The screen stays on while listening and writing out, as TranscribeActivity keeps it while writing.
+                val busy = heard.phase != Phase.IDLE
+                DisposableEffect(busy) {
+                    if (busy) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+                }
 
                 RecognizePanel(
                     shown = shown,

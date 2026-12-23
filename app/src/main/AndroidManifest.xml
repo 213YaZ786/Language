@@ -7,12 +7,24 @@
     <!-- The speech model, once, when the user asks for it, and the update check on GitHub when the app opens.
          Nothing else goes out. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Whether the connection costs by the megabyte, asked before the speech model is fetched
+         (SpeechModel.metered).
+         https://raw.githubusercontent.com/android/nowinandroid/main/core/data/src/main/AndroidManifest.xml -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Only used when the user chooses to install updates from the app; Android asks them then. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- An update goes in without a question when the user leaves the app. -->
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- The note after an update and while one downloads. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Hides other apps' floating windows over the panel an app's mic opens, so nothing can lay a false button
+         over it. Granted at install. -->
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
+    <!-- Knows when Android's Advanced Protection is on, to keep the screens out of screenshots then. -->
+    <uses-permission android:name="android.permission.QUERY_ADVANCED_PROTECTION_MODE" />
+    <!-- Store's door, as the header of core/update/StoreLink.kt asks: Store installs and updates our apps.
+         https://github.com/213YaZ786/Store/blob/main/app/src/main/AndroidManifest.xml#DOOR -->
+    <uses-permission android:name="com.yaz.store.permission.DOOR" />
 
     <!-- The right to use the translation service. Signature level: only our apps, signed with our key, hold it
          (SMS and Keyboard declare uses-permission). Its name is a contract, never renamed. -->
@@ -28,11 +40,21 @@
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
+        <!-- Store (core/update/StoreLink.kt's header). -->
+        <package android:name="com.yaz.store" />
     </queries>
 
+    <!-- intentMatchingFlags as Dialer's application: another app's explicit intent must match the component's filter,
+         and one without an action matches none. The app's own intents, the system's and a component with no filter are
+         not checked.
+         https://github.com/213YaZ786/Dialer/blob/main/app/src/main/AndroidManifest.xml
+         https://github.com/LineageOS/android_frameworks_base/blob/lineage-23.0/services/core/java/com/android/server/pm/SaferIntentUtils.java#enforceIntentFilterMatching
+         dataExtractionRules: allowBackup alone leaves the device to device transfer on with some makers. -->
     <application
         android:name=".LanguageApplication"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:intentMatchingFlags="enforceIntentFilter"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -90,9 +112,12 @@
         <!-- "Translate" in the text selection of any app (PROCESS_TEXT) and text shared in (SEND), as a glass panel over
              the app, after offline-translator's ProcessTextActivity (manifest lines 58-80): its TRANSLATE, OPEN_POPUP,
              image and document entries are not taken. -->
+        <!-- Its own task affinity (offline-translator 0.8.8): a launcher that adds FLAG_ACTIVITY_NEW_TASK would
+             otherwise put the panel in the app's task and bring the main screen up behind it. -->
         <activity
             android:name=".processtext.ProcessTextActivity"
             android:exported="true"
+            android:taskAffinity=""
             android:label="@string/process_text_label"
             android:theme="@style/Theme.Language.Panel"
             android:excludeFromRecents="true"

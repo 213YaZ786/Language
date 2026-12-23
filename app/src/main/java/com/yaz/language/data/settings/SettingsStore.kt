@@ -42,7 +42,9 @@ data class Settings(
     /** Voice keyboard: the words are sent to the field's action when speech stops. */
     val imeAutoSend: Boolean = false,
     /** Voice keyboard: the previous keyboard comes back when listening ends. */
-    val imeSwitchBack: Boolean = true
+    val imeSwitchBack: Boolean = true,
+    /** Left-handed: the button rows of the app, its panels and the voice keyboard are laid the other way round. */
+    val leftHanded: Boolean = false
 )
 
 /**

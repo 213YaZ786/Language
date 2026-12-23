@@ -2,8 +2,14 @@ package com.yaz.language.recognition
 
 import android.media.AudioFormat
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
+import android.system.StructPollfd
 import com.yaz.language.core.voice.Dictation
 import com.yaz.language.core.voice.PcmSource
+import java.io.FileDescriptor
 import java.io.InputStream
 
 /**
@@ -16,13 +22,17 @@ import java.io.InputStream
  * The end of the stream ends the dictation as a file does (-1). At most [MAX_SECONDS] are read, unless [capped] is
  * false: a segmented session on the audio source lasts as long as the audio (RecognizerIntent.EXTRA_SEGMENTED_SESSION
  * https://developer.android.com/reference/android/speech/RecognizerIntent#EXTRA_SEGMENTED_SESSION), a recording of
- * hours handed in by Recorder.
+ * hours handed in by Recorder. A stream that sends nothing for [IDLE_MS] ends as one that is over: the service has one
+ * session, and an app that leaves its pipe open and idle would keep it.
  */
 class StreamSource(
     private val stream: ParcelFileDescriptor,
     private val rate: Int,
     private val channels: Int,
     private val capped: Boolean = true,
+    // The wait for the stream before a read, a test standing in for the pipe: waitForData below
+    // https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/os/Process.java#waitForProcessDeath
+    private val waiting: (FileDescriptor, Int) -> Boolean = ::waitForData,
 ) : PcmSource {
     private var input: InputStream? = null
     private val ch = channels.coerceIn(1, 8)
@@ -35,6 +45,7 @@ class StreamSource(
     private var last = 0f
     private var given = 0L
     private var over = false
+    private var idleSince = -1L // when a read first found nothing since sound last came, -1 while it comes
 
     override fun start() {
         input = ParcelFileDescriptor.AutoCloseInputStream(stream)
@@ -43,6 +54,15 @@ class StreamSource(
     override fun read(buffer: ShortArray): Int {
         while (readyFrom == readyTo) {
             if (over) return -1
+            // Nothing has come: 0, so a stop or a cancel is seen and an idle pipe holds no thread
+            if (!waiting(stream.fileDescriptor, POLL_MS)) {
+                val now = SystemClock.elapsedRealtime()
+                if (idleSince < 0) idleSince = now
+                if (now - idleSince < IDLE_MS) return 0
+                over = true
+                return -1
+            }
+            idleSince = -1L
             fill()
         }
         val n = minOf(buffer.size, readyTo - readyFrom)
@@ -98,7 +118,30 @@ class StreamSource(
         /** Ten minutes, as SMS caps a voice message. */
         const val MAX_SECONDS = 600
 
+        /** How long a stream may send nothing before it is over. */
+        const val IDLE_MS = 30_000L
+
         /** Whether the stream's encoding is one this source reads (16-bit PCM, the default). */
         fun readable(encoding: Int): Boolean = encoding == AudioFormat.ENCODING_PCM_16BIT || encoding == AudioFormat.ENCODING_DEFAULT
+
+        /** How long one read waits for sound before it gives the turn back. */
+        private const val POLL_MS = 100
+
+        // Os.poll on a StructPollfd with a timeout, as AOSP's Process waits on a descriptor
+        // https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/os/Process.java#waitForProcessDeath
+        private fun waitForData(fd: FileDescriptor, timeout: Int): Boolean {
+            val fds = arrayOf(StructPollfd())
+            fds[0].fd = fd
+            fds[0].events = OsConstants.POLLIN.toShort()
+            fds[0].revents = 0
+            fds[0].userData = null
+            return try {
+                val res = Os.poll(fds, timeout)
+                res > 0
+            } catch (e: ErrnoException) {
+                // EINTR: asked again; anything else is left to the read, which sees the failure
+                e.errno != OsConstants.EINTR
+            }
+        }
     }
 }

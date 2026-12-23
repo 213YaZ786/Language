@@ -2,6 +2,7 @@ package com.yaz.language.feature.home
 
 import com.yaz.language.translate.Language
 import com.yaz.language.translate.LanguageAvailabilityState
+import com.yaz.language.translate.aidl.TranslateGuards
 import java.util.Locale
 
 /*
@@ -59,6 +60,33 @@ fun Language.locale(): Locale = Locale.forLanguageTag(
         else -> code
     }
 )
+
+/** The phone's own language in the catalogue ("zh_hant" for traditional Chinese, as the panel reads it), else English. */
+internal fun defaultTarget(locale: Locale, languageByCode: (String) -> Language?): Language? =
+    languageByCode(TranslateGuards.codeOf(locale)) ?: languageByCode("en")
+
+/**
+ * A source is never also the target (it would translate to itself): the [target] is kept unless it is the [source],
+ * then an alternate one takes its place. offline-translator's MainSelectionRules.normalized
+ * https://raw.githubusercontent.com/DavidVentura/offline-translator/e7716c6859e3d90b8883c667c1a3cfeef407df08/app/src/main/java/dev/davidv/translator/MainSelection.kt#normalized
+ */
+internal fun normalized(
+    source: Language?,
+    target: Language?,
+    targets: List<Language>,
+    preferred: List<String>,
+): Language? = if (source == null || target != source) target else alternateTarget(source, targets, preferred)
+
+/**
+ * The first of [preferred] among the [targets] the source reaches, else the first by name. offline-translator's
+ * MainSelectionRules.alternateTarget (its default target, its favourites, then the display name)
+ * https://raw.githubusercontent.com/DavidVentura/offline-translator/e7716c6859e3d90b8883c667c1a3cfeef407df08/app/src/main/java/dev/davidv/translator/MainSelection.kt#alternateTarget
+ */
+internal fun alternateTarget(source: Language, targets: List<Language>, preferred: List<String>): Language? {
+    val candidates = targets.filter { it != source }
+    return preferred.firstNotNullOfOrNull { code -> candidates.firstOrNull { it.code == code } }
+        ?: candidates.minByOrNull { it.displayName }
+}
 
 /** Words joined with one space, for the dictation added after the text already typed. */
 internal fun joinWords(before: String, spoken: String): String =

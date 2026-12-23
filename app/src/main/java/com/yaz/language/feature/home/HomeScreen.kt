@@ -3,11 +3,11 @@ package com.yaz.language.feature.home
 import android.content.Intent
 import android.text.format.Formatter
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -27,9 +26,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -47,11 +49,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -59,6 +65,7 @@ import com.yaz.language.BuildConfig
 import com.yaz.language.R
 import com.yaz.language.data.settings.SettingsStore
 import com.yaz.language.feature.common.rememberMicrophone
+import com.yaz.language.feature.thumbArrangement
 import com.yaz.language.navigation.LocalReadableInset
 import com.yaz.language.navigation.WidthClass
 import com.yaz.language.translate.DownloadStatus
@@ -75,10 +82,13 @@ import com.yaz.language.ui.component.FloatingFrame
 import com.yaz.language.ui.component.FloatingTop
 import com.yaz.language.ui.component.LinearWavyProgress
 import com.yaz.language.ui.component.LoadingMark
+import com.yaz.language.ui.component.PageGutter
 import com.yaz.language.ui.component.QuietButton
 import com.yaz.language.ui.component.UpdatePrompt
+import com.yaz.language.ui.component.WholeText
 import com.yaz.language.ui.component.ZoneSurface
 import com.yaz.language.ui.component.rememberHaptics
+import com.yaz.language.ui.glass.LocalGlass
 import com.yaz.language.ui.icon.AppIcons
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
@@ -100,6 +110,9 @@ import org.koin.compose.koinInject
 fun HomeScreen(
     onSettings: () -> Unit,
     onModels: () -> Unit,
+    /** A text handed to the field (the panel's "Open in Language"), taken once. */
+    shared: String? = null,
+    onShared: () -> Unit = {},
     viewModel: HomeViewModel = koinViewModel(),
     translate: TranslateViewModel = koinViewModel()
 ) {
@@ -142,6 +155,12 @@ fun HomeScreen(
         cut = capped.cut
         translate.setText(capped.text)
     }
+    LaunchedEffect(shared) {
+        shared?.let {
+            enter(it)
+            onShared()
+        }
+    }
 
     // The dictation fills the field: the words come after the text that was there when the mic was tapped.
     var base by remember { mutableStateOf<String?>(null) }
@@ -182,7 +201,8 @@ fun HomeScreen(
         onInput = enter,
         onPaste = { haptics.tick(); pastedText(context)?.let(enter) },
         onMic = { haptics.tick(); onMic() },
-        onClear = { haptics.tick(); translate.clear() },
+        // Through enter, so the cut notice goes with the text it spoke of
+        onClear = { haptics.tick(); enter("") },
         onDetected = { haptics.tick(); translate.pickSource(ui.detected) },
         onCopy = { ui.output?.let { copyText(context, it); haptics.done() } },
         onListen = {
@@ -197,44 +217,20 @@ fun HomeScreen(
             context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         },
         onGet = { haptics.done(); translate.get(ui.toGet) },
-        onCancel = { haptics.tick(); translate.cancel(ui.toGet) }
+        onCancel = { haptics.tick(); translate.cancel(ui.toGet) },
+        picker = picker,
+        onPickSource = translate::pickSource,
+        onPickTarget = translate::pickTarget,
+        onPickerDismiss = { picker = PICK_NONE }
     )
-
-    // The language lists, offline-translator's LanguageSelector dropdown as Modules' ChoiceDialog: the Detect entry first
-    // for the source, then the languages on the phone, then the others.
-    val resources = LocalContext.current.resources
-    val labels = remember(ui.languages, ui.onPhone) {
-        ui.languages.associate { language ->
-            val name = language.localizedName()
-            language.code to if (language.code in ui.onPhone) resources.getString(R.string.on_the_phone_name, name) else name
-        }
-    }
-    if (picker == PICK_SOURCE) {
-        val detect = stringResource(R.string.detect)
-        ChoiceDialog(
-            title = stringResource(R.string.pick_source),
-            options = listOf("" to detect) + ui.languages.map { it.code to labels.getValue(it.code) },
-            selected = ui.source?.code ?: "",
-            onPick = { code -> translate.pickSource(ui.languages.firstOrNull { it.code == code }) },
-            onDismiss = { picker = PICK_NONE }
-        )
-    }
-    if (picker == PICK_TARGET) {
-        ChoiceDialog(
-            title = stringResource(R.string.pick_target),
-            options = ui.languages.map { it.code to labels.getValue(it.code) },
-            selected = ui.target?.code,
-            onPick = { code -> ui.languages.firstOrNull { it.code == code }?.let(translate::pickTarget) },
-            onDismiss = { picker = PICK_NONE }
-        )
-    }
 
     UpdatePrompt(settings.updates, BuildConfig.VERSION_NAME)
 }
 
-private const val PICK_NONE = 0
-private const val PICK_SOURCE = 1
-private const val PICK_TARGET = 2
+/** Which language list is open over Home. */
+internal const val PICK_NONE = 0
+internal const val PICK_SOURCE = 1
+internal const val PICK_TARGET = 2
 
 /**
  * The text that goes into the field, and whether it was cut. A plain holder, as TranslateGuards.Clip (this app's
@@ -282,7 +278,11 @@ internal fun HomeContent(
     onListen: () -> Unit,
     onShare: () -> Unit,
     onGet: () -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    picker: Int = PICK_NONE,
+    onPickSource: (Language?) -> Unit = {},
+    onPickTarget: (Language) -> Unit = {},
+    onPickerDismiss: () -> Unit = {}
 ) {
     FloatingFrame(
         bottom = 0.dp,
@@ -308,7 +308,7 @@ internal fun HomeContent(
                     .fillMaxSize()
                     .imePadding()
                     .navigationBarsPadding()
-                    .padding(horizontal = LocalReadableInset.current + 16.dp)
+                    .padding(horizontal = LocalReadableInset.current + PageGutter)
             ) {
                 Spacer(Modifier.height(padding.calculateTopPadding()))
                 Spacer(Modifier.height(8.dp))
@@ -377,12 +377,42 @@ internal fun HomeContent(
                         onClear = onClear,
                         onDetected = onDetected,
                         fill = false,
-                        modifier = Modifier.heightIn(max = inputMax)
+                        // The card's share of the screen less its own padding, gap and button row
+                        fieldMax = (inputMax - 100.dp).coerceAtLeast(56.dp)
                     )
                 }
                 Spacer(Modifier.height(16.dp))
             }
         }
+    }
+
+    // The language lists, offline-translator's LanguageSelector dropdown as Modules' ChoiceDialog: the Detect entry first
+    // for the source, then the languages on the phone, then the others.
+    val resources = LocalContext.current.resources
+    val labels = remember(ui.languages, ui.onPhone) {
+        ui.languages.associate { language ->
+            val name = language.localizedName()
+            language.code to if (language.code in ui.onPhone) resources.getString(R.string.on_the_phone_name, name) else name
+        }
+    }
+    if (picker == PICK_SOURCE) {
+        val detect = stringResource(R.string.detect)
+        ChoiceDialog(
+            title = stringResource(R.string.pick_source),
+            options = listOf("" to detect) + ui.languages.map { it.code to labels.getValue(it.code) },
+            selected = ui.source?.code ?: "",
+            onPick = { code -> onPickSource(ui.languages.firstOrNull { it.code == code }) },
+            onDismiss = onPickerDismiss
+        )
+    }
+    if (picker == PICK_TARGET) {
+        ChoiceDialog(
+            title = stringResource(R.string.pick_target),
+            options = ui.languages.map { it.code to labels.getValue(it.code) },
+            selected = ui.target?.code,
+            onPick = { code -> ui.languages.firstOrNull { it.code == code }?.let(onPickTarget) },
+            onDismiss = onPickerDismiss
+        )
     }
 }
 
@@ -403,13 +433,14 @@ private fun LanguageBar(ui: TranslateUi, onSource: () -> Unit, onTarget: () -> U
     val canSwap = ui.from != null && ui.target != null && ui.from != ui.target
     // The arrows turn half a turn at each swap.
     var turns by remember { mutableIntStateOf(0) }
-    val angle by animateFloatAsState(turns * 180f, spring(dampingRatio = 0.6f, stiffness = 300f), label = "swap")
+    val angle by animateFloatAsState(turns * 180f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "swap")
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         LanguagePill(sourceName, onSource, Modifier.weight(1f))
         ZoneSurface(
             shape = CircleShape,
             onClick = { if (canSwap) { turns++; onSwap() } },
-            modifier = Modifier.size(48.dp).alpha(if (canSwap) 1f else 0.4f)
+            // Faded is said too: TalkBack reads it as disabled
+            modifier = Modifier.size(48.dp).alpha(if (canSwap) 1f else 0.4f).semantics { if (!canSwap) disabled() }
         ) {
             Icon(
                 AppIcons.SwapHoriz,
@@ -431,13 +462,8 @@ private fun LanguagePill(name: String, onClick: () -> Unit, modifier: Modifier) 
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                name,
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+            // The kit's WholeText: a long name wraps or shrinks, never cut
+            WholeText(name, MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         }
     }
 }
@@ -447,7 +473,7 @@ private fun LanguagePill(name: String, onClick: () -> Unit, modifier: Modifier) 
  * at the start and the large Dictate button at the end, as Google Translate's input card has Paste on the left and the
  * mic on the right inside the box (offline-translator's InputSection puts Clear or Paste in its card; the mic is the
  * dictation). [fill]: the field takes the card's whole height (the wide window); else the card is as tall as its words,
- * its field scrolling when the caller's maximum height is reached.
+ * its field scrolling once [fieldMax] is reached: the cap is the field's, so a notice above it never pushes its words.
  */
 @Composable
 private fun InputCard(
@@ -462,16 +488,49 @@ private fun InputCard(
     onClear: () -> Unit,
     onDetected: () -> Unit,
     fill: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    fieldMax: Dp = Dp.Unspecified
 ) {
     val listening = heard.phase == Phase.LISTENING
+    // offline-translator's input card: the field in a weighted scrolling column, the detected language prompt handed to
+    // it as a composable section
+    // https://github.com/DavidVentura/offline-translator/blob/e7716c6859e3d90b8883c667c1a3cfeef407df08/app/src/main/java/dev/davidv/translator/ui/components/InputSection.kt#InputSection
+    // The section (with this app's heard and cut notices) goes above the field when the card wraps the words, so the
+    // field and the buttons stay where they are (the card is anchored at the bottom and grows upwards), and at the
+    // card's foot, upstream's place, when it takes the whole height.
+    val detectedSection: (@Composable ColumnScope.() -> Unit) = {
+        heard.note?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+        // The text was cut at the cap: said in the panel's words (process_clipped).
+        if (clipped) {
+            Text(
+                stringResource(R.string.input_clipped),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }
+            )
+        }
+        val detected = ui.detected
+        if (ui.source != null && detected != null && detected != ui.source && input.isNotBlank()) {
+            ZoneSurface(shape = CircleShape, onClick = onDetected, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                Text(
+                    stringResource(R.string.detected_chip, detected.localizedName()),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                )
+            }
+        }
+    }
+    val inputTextStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface, textDirection = TextDirection.Content)
     ZoneSurface(shape = MaterialTheme.shapes.extraLarge, modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.fillMaxWidth().weight(1f, fill = fill).verticalScroll(rememberScrollState())) {
+            if (!fill) detectedSection.invoke(this)
+            Column(modifier = Modifier.fillMaxWidth().weight(1f, fill = fill).heightIn(max = fieldMax).verticalScroll(rememberScrollState())) {
                 BasicTextField(
                     value = input,
-                    onValueChange = onInput,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                    onValueChange = { newInput -> onInput(newInput) },
+                    textStyle = inputTextStyle,
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     modifier = Modifier.fillMaxWidth().heightIn(min = if (fill) 120.dp else 56.dp),
@@ -483,54 +542,56 @@ private fun InputCard(
                     }
                 )
             }
-            heard.note?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
-            // The text was cut at the cap: said in the panel's words (process_clipped), under the field.
-            if (clipped) {
-                Text(
-                    stringResource(R.string.input_clipped),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }
-                )
-            }
-            val detected = ui.detected
-            if (ui.source != null && detected != null && detected != ui.source && input.isNotBlank()) {
-                ZoneSurface(shape = CircleShape, onClick = onDetected, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                    Text(
-                        stringResource(R.string.detected_chip, detected.localizedName()),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-                    )
-                }
-            }
+            if (fill) detectedSection.invoke(this)
             val paste = stringResource(R.string.paste)
             val dictate = stringResource(if (listening) R.string.stop else R.string.dictate)
             val clear = stringResource(R.string.clear)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ButtonGap)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = thumbArrangement(Arrangement.spacedBy(ButtonGap))) {
                 BoldIconButton(onClick = onPaste, enabled = hasClipboardText) { Icon(AppIcons.Paste, contentDescription = paste) }
                 if (input.isNotEmpty()) {
                     BoldIconButton(onClick = onClear) { Icon(AppIcons.Close, contentDescription = clear) }
                 }
                 Spacer(Modifier.weight(1f))
-                // The large round Dictate button, 56 dp at least, washed with the accent (ZoneSurface's accent glass, the
-                // primary colour without glass), after Material 3's FilledIconButton: a round filled surface holding the
-                // icon in the content colour, its touch area not under 40 dp
-                // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/IconButton.kt#FilledIconButton
-                // The icon turns to Stop while it listens.
-                ZoneSurface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary,
-                    accent = true,
+                // The large round Dictate button at Material's medium icon button size (56 dp, its icon 24 dp). The
+                // icon turns to Stop while it listens.
+                MicButton(
                     onClick = onMic,
-                    modifier = Modifier.sizeIn(minWidth = 56.dp, minHeight = 56.dp)
+                    modifier = Modifier.size(IconButtonDefaults.mediumContainerSize())
                 ) {
-                    Box(Modifier.sizeIn(minWidth = 56.dp, minHeight = 56.dp), contentAlignment = Alignment.Center) {
-                        Icon(if (listening) AppIcons.Stop else AppIcons.Mic, contentDescription = dictate, modifier = Modifier.size(28.dp))
-                    }
+                    Icon(
+                        if (listening) AppIcons.Stop else AppIcons.Mic,
+                        contentDescription = dictate,
+                        modifier = Modifier.size(IconButtonDefaults.mediumIconSize)
+                    )
                 }
             }
+        }
+    }
+}
+
+/**
+ * The mic's round button, one look on Home and on both mic panels: a zone washed with the accent (ZoneSurface's accent
+ * glass, the primary colour without glass) holding the icon in its centre. Ported from Material 3's SurfaceIconButton,
+ * under FilledIconButton: a Surface with the click and the Button role, its content in a centred Box.
+ * https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/IconButton.kt#SurfaceIconButton
+ * On the glass wash the icon takes the accent; on the filled circle, its own content colour.
+ */
+@Composable
+internal fun MicButton(
+    onClick: () -> Unit,
+    modifier: Modifier,
+    content: @Composable () -> Unit,
+) {
+    ZoneSurface(
+        modifier = modifier.semantics { role = Role.Button },
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.primary,
+        onClick = onClick,
+        accent = true,
+    ) {
+        val tint = if (LocalGlass.current != null) MaterialTheme.colorScheme.primary else LocalContentColor.current
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CompositionLocalProvider(LocalContentColor provides tint, content = content)
         }
     }
 }
@@ -578,7 +639,8 @@ private fun ResultCard(
                         ui.unavailable && target != null -> Note(stringResource(R.string.unavailable_pair, from.localizedName(), target.localizedName()))
                         output != null -> {
                             SelectionContainer(Modifier.fillMaxWidth()) {
-                                Text(output, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth())
+                                // The words' own direction, on a right to left phone too
+                                Text(output, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content), modifier = Modifier.fillMaxWidth())
                             }
                             if (noVoice && target != null) Note(stringResource(R.string.no_voice, target.localizedName()), error = true)
                         }
@@ -594,7 +656,7 @@ private fun ResultCard(
                     val copy = stringResource(R.string.copy)
                     val listen = stringResource(if (speaking) R.string.stop else R.string.listen)
                     val share = stringResource(R.string.share)
-                    Row(horizontalArrangement = Arrangement.spacedBy(ButtonGap)) {
+                    Row(horizontalArrangement = thumbArrangement(Arrangement.spacedBy(ButtonGap))) {
                         BoldIconButton(onClick = onCopy) { Icon(AppIcons.Copy, contentDescription = copy) }
                         BoldIconButton(onClick = onListen) {
                             Icon(if (speaking) AppIcons.Stop else AppIcons.VolumeUp, contentDescription = listen)
@@ -648,7 +710,7 @@ private fun NeedBlock(
             QuietButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
         }
         !ui.networkAllowed -> {
-            Note(stringResource(R.string.network_off_get, joined), error = true)
+            Note(stringResource(R.string.network_off_get), error = true)
             BoldButton(onClick = onSettings) { Text(stringResource(R.string.settings), textAlign = TextAlign.Center) }
         }
         else -> {

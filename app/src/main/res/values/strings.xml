@@ -26,14 +26,14 @@
     <string name="choose_source">Choose the language of the text</string>
     <string name="unavailable_pair">This phone cannot translate from %1$s to %2$s</string>
     <string name="no_voice">This phone has no voice for %1$s</string>
-    <string name="need_line">To translate from %1$s to %2$s, this phone needs %3$s.</string>
+    <string name="need_line">%3$s needed</string>
     <string name="and_join">%1$s and %2$s</string>
     <string name="get_size">Get, %1$s</string>
     <string name="getting_percent">Getting it, %1$d%%</string>
     <string name="retry">Retry</string>
     <string name="cancel">Cancel</string>
     <string name="could_not_get">Could not get it</string>
-    <string name="network_off_get">The network is off. Turn it on in Settings to get %1$s.</string>
+    <string name="network_off_get">The network is off</string>
 
     <!-- Models -->
     <string name="models_title">Models</string>
@@ -52,7 +52,7 @@
     <string name="not_turned_on">Not turned on</string>
     <string name="activate">Activate</string>
     <string name="done">Done</string>
-    <string name="english_pivot">Always needed, every translation goes through English</string>
+    <string name="english_pivot">Always on</string>
     <string name="on_the_phone_size">On the phone, %1$s</string>
     <string name="language_row_size">%1$s</string>
     <string name="network_off_row">The network is off</string>
@@ -60,7 +60,6 @@
     <string name="delete">Delete</string>
     <string name="delete_title">Delete %1$s?</string>
     <string name="delete_text">Translations from and to it stop until you get it again. It frees %1$s.</string>
-    <string name="back">Back</string>
 
     <!-- Home: the text field's cap -->
     <string name="input_clipped">Only the first 50 000 characters are translated.</string>
@@ -71,10 +70,13 @@
     <string name="whisper_name">Whisper %1$s</string>
     <string name="whisper_summary">%1$d MB, %2$s</string>
     <string name="size_mb">%1$d MB</string>
-    <string name="on_the_phone">On the phone</string>
     <string name="remove">Remove</string>
-    <string name="on_mobile_data">On mobile data</string>
-    <string name="not_on_the_phone">Not on the phone</string>
+    <!-- The engine's download row names the chosen model (%1$s is whisper_name) -->
+    <string name="whisper_fetching">%1$s, %2$d%%</string>
+    <string name="whisper_failed">%1$s, could not get it</string>
+    <string name="whisper_network_off">%1$s, network off</string>
+    <string name="whisper_mobile_data">%1$s, on mobile data</string>
+    <string name="whisper_missing">%1$s, not on the phone</string>
 
     <!-- Settings -->
     <string name="models_row_summary">Speech and languages</string>
@@ -82,6 +84,8 @@
     <string name="section_downloads">Downloads</string>
     <string name="section_voice_keyboard">Voice keyboard</string>
     <string name="section_about">About</string>
+    <string name="section_appearance">Appearance</string>
+    <string name="left_handed">Left-handed</string>
     <string name="network">Network</string>
     <string name="ime_auto_start_name">Auto-start</string>
     <string name="ime_auto_start_title">Auto-start recognition</string>
@@ -97,7 +101,7 @@
     <string name="ime_switch_back_summary">Go back to it when listening ends</string>
     <string name="guide">Guide</string>
     <string name="guide_value">Show again</string>
-    <string name="guide_summary">See the welcome pages again</string>
+    <string name="guide_summary">Welcome pages</string>
     <string name="updates">Updates</string>
     <string name="updates_off">Off</string>
     <string name="updates_notify">Notify me</string>
@@ -152,8 +156,10 @@
     <string name="process_get_languages">Get languages</string>
     <string name="process_get_language">To translate this text, get the language %1$s.</string>
     <string name="process_not_recognised">The language of this text was not recognised.</string>
+    <string name="process_no_languages">No language is on this phone yet.</string>
     <string name="process_clipped">Only the first 50 000 characters are translated.</string>
     <string name="process_failed">Translation failed.</string>
+    <string name="process_try_again">Try again</string>
     <string name="process_no_voice">No voice for %1$s on this phone.</string>
     <string name="process_too_long_aloud">Too long to read aloud.</string>
     <string name="process_voice_failed">Reading aloud failed.</string>

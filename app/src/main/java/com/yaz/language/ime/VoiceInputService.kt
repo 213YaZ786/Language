@@ -5,12 +5,16 @@ import android.inputmethodservice.InputMethodService
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.ComposeView
 import com.yaz.language.MainActivity
 import com.yaz.language.core.VoiceSpeech
 import com.yaz.language.data.settings.SettingsStore
+import com.yaz.language.recognize.Problem
+import com.yaz.language.translate.aidl.TranslateGuards
+import com.yaz.language.ui.component.LocalLeftHanded
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -56,21 +60,24 @@ class VoiceInputService : InputMethodService() {
         return ComposeView(this).apply {
             setContent {
                 val state by dictation.state.collectAsState()
-                VoicePanel(
-                    state = state,
-                    keys = PanelKeys(
-                        onMic = dictation::mic,
-                        onSettings = ::openVoice,
-                        onKeyboard = dictation::leave,
-                        onUndo = { onField(FieldKeys::undo) },
-                        onRedo = { onField(FieldKeys::redo) },
-                        onBackspace = { onField(FieldKeys::backspace) },
-                        onAction = { onField { FieldKeys.performAction(it, currentInputEditorInfo) } },
-                        onReturn = { onField { FieldKeys.returnKey(it, currentInputEditorInfo) } },
-                        onClearUnselected = { onField(FieldKeys::clearUnselected) },
-                        onProblem = ::openVoice,
+                val settings by store.settings.collectAsState()
+                CompositionLocalProvider(LocalLeftHanded provides settings.leftHanded) {
+                    VoicePanel(
+                        state = state,
+                        keys = PanelKeys(
+                            onMic = dictation::mic,
+                            onSettings = ::openVoice,
+                            onKeyboard = dictation::leave,
+                            onUndo = { onField(FieldKeys::undo) },
+                            onRedo = { onField(FieldKeys::redo) },
+                            onBackspace = { onField(FieldKeys::backspace) },
+                            onAction = { onField { FieldKeys.performAction(it, currentInputEditorInfo) } },
+                            onReturn = { onField { FieldKeys.returnKey(it, currentInputEditorInfo) } },
+                            onClearUnselected = { onField(FieldKeys::clearUnselected) },
+                            onProblem = ::openProblem,
+                        )
                     )
-                )
+                }
             }
         }
     }
@@ -78,16 +85,31 @@ class VoiceInputService : InputMethodService() {
     /** The field stays in view in landscape too: no full screen editor over it (InputMethodService.onEvaluateFullscreenMode). */
     override fun onEvaluateFullscreenMode(): Boolean = false
 
-    /** A key of the panel acts on the field; the words dictated so far stay as written, the next ones begin anew. */
+    /** A key of the panel acts on the field; the next words go where it left the cursor. */
     private fun onField(act: (InputConnection) -> Unit) {
-        dictation.settle()
         currentInputConnection?.let(act)
     }
 
-    /** Settings and the problems' buttons: Language opens, listening stops (Transcribro cancels before opening its settings). */
+    /** Settings: Language opens, listening stops (Transcribro cancels before opening its settings). */
     private fun openVoice() {
         dictation.stop(flush = false)
         startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    // The problem's button: the app's permission page for the microphone, Models for the engine, as Transcribro's
+    // "Open App Settings" opens its own page
+    // https://raw.githubusercontent.com/soupslurpr/Transcribro/main/app/src/main/kotlin/dev/soupslurpr/transcribro/ui/voiceinput/VoiceInput.kt#L217-L232
+    private fun openProblem() {
+        val problem = dictation.state.value.problem ?: return
+        dictation.stop(flush = false)
+        startActivity(
+            when (problem) {
+                Problem.MICROPHONE -> VoiceSpeech.appSettingsIntent(this)
+                Problem.ENGINE -> Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra(TranslateGuards.EXTRA_OPEN_MODELS, true)
+            }
+        )
     }
 
     override fun onStartInputView(editorInfo: EditorInfo?, restarting: Boolean) {
@@ -96,7 +118,7 @@ class VoiceInputService : InputMethodService() {
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
-        dictation.fieldFinished()
+        dictation.finishViews(finishingInput)
         owner.onPause()
     }
 

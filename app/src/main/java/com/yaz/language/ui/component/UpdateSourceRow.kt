@@ -1,6 +1,6 @@
 package com.yaz.language.ui.component
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -66,8 +66,16 @@ fun UpdateSourceRow(modifier: Modifier = Modifier) {
             !own -> "Store updates this app"
             else -> null
         }?.let { { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
-        trailingContent = { GlassSwitch(checked = checked, onCheckedChange = change, enabled = present) },
+        trailingContent = { GlassSwitch(checked = checked, onCheckedChange = null, enabled = present) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = modifier.clickable(enabled = present, role = Role.Switch) { change(!checked) }
+        // One target for the row and its switch, so TalkBack reads the switch with the row's name:
+        // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/samples/src/main/java/androidx/compose/material3/samples/CheckboxSamples.kt#CheckboxWithTextSample
+        // not ported: indication and interactionSource (platform: the row keeps its ripple).
+        modifier = modifier.toggleable(
+            value = checked,
+            enabled = present,
+            role = Role.Switch,
+            onValueChange = { change(!checked) },
+        )
     )
 }

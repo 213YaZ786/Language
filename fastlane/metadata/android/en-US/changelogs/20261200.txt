@@ -1,0 +1,6 @@
+New
+The guide as in our other apps. Left-handed. Updates through Store. A clearer microphone.
+Fixes
+Dictated words no longer land in another field, twice, or nowhere. The panels keep what you said. Nothing moves while you read. No more mobile data warning on Wi-Fi.
+Security
+The panel stops listening when covered. Another app can no longer crash or block dictation. No screenshots under Advanced Protection.

@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Debug builds only: the debug Store is a separate package, invisible without its own lines, and its door has its
+         own permission (core/update/StoreLink.kt's header).
+         https://github.com/213YaZ786/Dialer/blob/main/app/src/debug/AndroidManifest.xml -->
+    <uses-permission android:name="com.yaz.store.debug.permission.DOOR" />
+    <queries>
+        <package android:name="com.yaz.store.debug" />
+    </queries>
+
     <application>
         <!-- Debug builds only: an app calling the recognition service (RecognizerTestActivity). Only the shell
              (DUMP) can start it, as Keyboard's DictationTestReceiver. -->

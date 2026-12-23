@@ -46,13 +46,13 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -70,6 +70,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scrim
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -81,17 +82,29 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import com.yaz.language.MainActivity
 import com.yaz.language.R
+import com.yaz.language.core.common.AdvancedProtection
+import com.yaz.language.core.common.setSecureScreen
+import com.yaz.language.data.settings.SettingsStore
+import com.yaz.language.feature.thumbArrangement
+import com.yaz.language.translate.Language
+import com.yaz.language.translate.LanguageAvailabilityState
 import com.yaz.language.translate.LanguageStateManager
 import com.yaz.language.translate.TranslationCoordinator
 import com.yaz.language.translate.TranslationResult
@@ -99,12 +112,16 @@ import com.yaz.language.translate.aidl.TranslateGuards
 import com.yaz.language.translate.localizedName
 import com.yaz.language.ui.component.BoldButton
 import com.yaz.language.ui.component.ButtonGap
+import com.yaz.language.ui.component.LocalLeftHanded
+import com.yaz.language.ui.component.PageGutter
 import com.yaz.language.ui.component.ZoneSurface
 import com.yaz.language.ui.component.rememberHaptics
 import com.yaz.language.ui.glass.LocalGlass
 import com.yaz.language.ui.glass.rememberGlassLook
 import com.yaz.language.ui.theme.AppTheme
 import java.util.Locale
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 
@@ -120,17 +137,44 @@ internal sealed interface Ui {
 
     data object NotRecognised : Ui
 
+    /** Nothing to translate with yet, and no single language to name. */
+    data object NoLanguages : Ui
+
     data object Failed : Ui
 }
 
-class ProcessTextActivity : ComponentActivity() {
+/** Where a text in a language can go: a target, or nothing before a language is got (offline-translator's MainSelection). */
+internal sealed interface MainSelection {
+    data class Ready(val target: String) : MainSelection
+
+    /** [code]: the language to get, null when no single one is to be named (the Models screen). */
+    data class NoLanguages(val code: String?) : MainSelection
+}
+
+// offline-translator's MainSelectionRules.initial for a source already known: its default target then the others, and
+// NoLanguages while no pair is installed. English needs no model of its own, so what to get for it is the other side
+// https://raw.githubusercontent.com/DavidVentura/offline-translator/e7716c6859e3d90b8883c667c1a3cfeef407df08/app/src/main/java/dev/davidv/translator/MainSelection.kt#initial
+internal fun initial(source: Language, availability: LanguageAvailabilityState, preferred: List<String>): MainSelection {
+    if (!availability.canBeSource(source) && !source.isEnglish) return MainSelection.NoLanguages(source.code)
+    val targets = availability.targetLanguages().map { it.code }
+    val target = TranslateGuards.pickTarget(preferred, targets, source.code)
+    return if (target != null && availability.canBeSource(source)) MainSelection.Ready(target)
+    else MainSelection.NoLanguages(preferred.firstOrNull { it != source.code && it != "en" })
+}
+
+private const val COPIED_MILLIS = 2000L
+
+/** Open so a test stands in for the native engine in [translate]. */
+open class ProcessTextActivity : ComponentActivity() {
 
     private val coordinator: TranslationCoordinator by inject()
     private val states: LanguageStateManager by inject()
+    private val store: SettingsStore by inject()
     private val shown = MutableTransitionState(false)
     private var closing by mutableStateOf(false)
     private var ui by mutableStateOf<Ui>(Ui.Working)
     private var note by mutableStateOf<String?>(null)
+    private var copiedFor: Job? = null
     private var clipped = false
     private var replaceable = false
     private var voice: TextToSpeech? = null
@@ -139,6 +183,8 @@ class ProcessTextActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // Out of screenshots under Android's Advanced Protection alone (core/common/AdvancedProtection)
+        window.setSecureScreen(AdvancedProtection.isOn(this))
         val clip = TranslateGuards.clip(incomingText())
         if (clip == null) {
             finish()
@@ -151,8 +197,9 @@ class ProcessTextActivity : ComponentActivity() {
             runCatching { intent.getBooleanExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true) }.getOrDefault(true)
         )
         setContent { Panel() }
-        // The task survives a turn of the screen (configChanges), so the work starts once.
-        if (savedInstanceState == null) lifecycleScope.launch { ui = translate(clip.text) }
+        // Nothing is saved, so a panel made again translates again; a turn of the screen does not make it again
+        // (configChanges)
+        lifecycleScope.launch { ui = translate(clip.text) }
     }
 
     // The panel is no longer in front: nothing keeps speaking, no engine stays bound.
@@ -182,23 +229,26 @@ class ProcessTextActivity : ComponentActivity() {
 
     /**
      * Finds the language among all of the catalogue (a text in a language that is not installed is named, not
-     * mistaken for an installed one), then the target (the phone's language, then English), and translates when the
-     * pair is installed. A missing language is named for the Models screen.
+     * mistaken for an installed one), with the source picked in Language as the hint, and translates from that source
+     * when nothing is recognised, as upstream translates from its own; then the target (the phone's language, then
+     * English), and translates when the pair is installed. A missing language is named for the Models screen.
      */
-    private suspend fun translate(text: String): Ui {
+    internal open suspend fun translate(text: String): Ui {
         val catalog = states.catalog.value
-        val from = coordinator.detectLanguageRobust(text, null, catalog.languageList) ?: return Ui.NotRecognised
         val availability = states.languageState.value
-        if (!availability.canBeSource(from)) return Ui.Missing(from.localizedName(), from.code)
+        val picked = catalog.languageByCode(store.current.sourceLanguage)
+        val from = coordinator.detectLanguageRobust(text, picked, catalog.languageList)
+            ?: picked?.takeIf(availability::canBeSource)
+            ?: return Ui.NotRecognised
 
         val preferred = listOf(TranslateGuards.codeOf(Locale.getDefault()), "en")
-        val toCode = TranslateGuards.pickTarget(preferred, availability.targetLanguages().map { it.code }, from.code)
-        if (toCode == null) {
-            val wanted = preferred.firstOrNull { it != from.code && catalog.languageByCode(it) != null } ?: return Ui.Failed
-            val language = catalog.languageByCode(wanted) ?: return Ui.Failed
-            return Ui.Missing(language.localizedName(), language.code)
+        val to = when (val selection = initial(from, availability, preferred)) {
+            is MainSelection.Ready -> catalog.languageByCode(selection.target) ?: return Ui.Failed
+            is MainSelection.NoLanguages -> {
+                val wanted = selection.code?.let(catalog::languageByCode) ?: return Ui.NoLanguages
+                return Ui.Missing(wanted.localizedName(), wanted.code)
+            }
         }
-        val to = catalog.languageByCode(toCode) ?: return Ui.Failed
         if (!states.canTranslate(from, to)) return Ui.Missing(to.localizedName(), to.code)
 
         return when (val result = coordinator.translateText(from, to, text)) {
@@ -211,7 +261,14 @@ class ProcessTextActivity : ComponentActivity() {
     private fun copy(done: Ui.Done) {
         val clipboard = getSystemService(ClipboardManager::class.java)
         clipboard.setPrimaryClip(ClipData.newPlainText(null, done.translated))
-        note = getString(R.string.process_copied)
+        val copied = getString(R.string.process_copied)
+        note = copied
+        // "Copied" for as long as a short Toast, then the languages' line comes back
+        copiedFor?.cancel()
+        copiedFor = lifecycleScope.launch {
+            delay(COPIED_MILLIS)
+            if (note == copied) note = null
+        }
     }
 
     /** Hands the translation back to the app that selected the text (iOS: Replace with Translation). */
@@ -280,6 +337,9 @@ class ProcessTextActivity : ComponentActivity() {
         if (modelsFor != null) {
             open.putExtra(TranslateGuards.EXTRA_OPEN_MODELS, true)
             open.putExtra(TranslateGuards.EXTRA_MODELS_LANGUAGE, modelsFor)
+        } else {
+            // The text goes with it, one past the cap when it was longer, so Home says it was cut
+            incomingText()?.let { open.putExtra(TranslateGuards.EXTRA_HOME_TEXT, it.toString().take(TranslateGuards.MAX_CHARS + 1)) }
         }
         startActivity(open)
         cancel()
@@ -312,7 +372,8 @@ class ProcessTextActivity : ComponentActivity() {
         }
         AppTheme(darkTheme = dark) {
             val look = rememberGlassLook(MaterialTheme.colorScheme, true)
-            CompositionLocalProvider(LocalGlass provides look, LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+            val hand = LocalLeftHanded provides store.current.leftHanded
+            CompositionLocalProvider(LocalGlass provides look, LocalContentColor provides MaterialTheme.colorScheme.onBackground, hand) {
                 val haptics = rememberHaptics()
                 LaunchedEffect(Unit) { shown.targetState = true }
                 LaunchedEffect(closing, shown.currentState, shown.targetState) {
@@ -331,6 +392,14 @@ class ProcessTextActivity : ComponentActivity() {
                     onShare = { done -> if (!closing) { haptics.tick(); share(done) } },
                     onListen = { done -> if (!closing) { haptics.tick(); listen(done) } },
                     onOpen = { modelsFor -> if (!closing) { haptics.tick(); openLanguage(modelsFor) } },
+                    // A failed translation asked again, the text read from the intent as at first
+                    onRetry = {
+                        if (!closing && ui == Ui.Failed) {
+                            haptics.tick()
+                            ui = Ui.Working
+                            lifecycleScope.launch { TranslateGuards.clip(incomingText())?.let { ui = translate(it.text) } }
+                        }
+                    },
                     onCancel = { if (!closing) cancel() },
                 )
             }
@@ -354,39 +423,48 @@ internal fun PanelSheet(
     onShare: (Ui.Done) -> Unit,
     onListen: (Ui.Done) -> Unit,
     onOpen: (String?) -> Unit,
+    onRetry: () -> Unit,
     onCancel: () -> Unit,
 ) {
+    // RecognizePanel's layout, ModalBottomSheet's: the scrim beside the sheet is one named action for TalkBack
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/ModalBottomSheet.kt#L141-L160
     Box(
         Modifier
             .fillMaxSize()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClickLabel = stringResource(R.string.process_close),
-                onClick = onCancel
-            ),
+            .semantics { isTraversalGroup = true },
         contentAlignment = Alignment.BottomCenter
     ) {
+        Scrim(
+            contentDescription = stringResource(R.string.process_close),
+            onClick = onCancel,
+            color = androidx.compose.ui.graphics.Color.Transparent
+        )
+        // The sheet moves on the theme's motion scheme: the slide and its height are spatial, the fade an effect
+        val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+        val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+        val height = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
         AnimatedVisibility(
             visibleState = shown,
-            enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-            exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
-            modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars).padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
+            enter = slideInVertically(spatial, initialOffsetY = { it }) + fadeIn(effects),
+            exit = slideOutVertically(spatial, targetOffsetY = { it }) + fadeOut(effects),
+            modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars).padding(start = PageGutter, end = PageGutter, bottom = PageGutter)
         ) {
-            // Taps on the sheet itself are not "outside": they stop here.
+            // Taps on the sheet itself are not "outside": they stop here, with no action of their own to be read.
             Box(
                 Modifier
                     .widthIn(max = 560.dp)
                     .fillMaxWidth()
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {})
+                    .pointerInput(Unit) { detectTapGestures {} }
             ) {
                 ZoneSurface(shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.fillMaxWidth()) {
+                    // The height changes smoothly from "Translating" to the translation; a sheet taller than the
+                    // window scrolls
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 20.dp)
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        modifier = Modifier.animateContentSize(height).verticalScroll(rememberScrollState()).padding(16.dp)
                     ) {
-                        SheetContent(state, note, clipped, canReplace, onCopy, onReplace, onShare, onListen, onOpen)
+                        SheetContent(state, note, clipped, canReplace, onCopy, onReplace, onShare, onListen, onOpen, onRetry)
                     }
                 }
             }
@@ -405,30 +483,58 @@ private fun SheetContent(
     onShare: (Ui.Done) -> Unit,
     onListen: (Ui.Done) -> Unit,
     onOpen: (String?) -> Unit,
+    onRetry: () -> Unit,
 ) {
-    val faint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     when (state) {
-        Ui.Working -> Message(stringResource(R.string.process_working), faint)
-        Ui.NotRecognised -> Message(stringResource(R.string.process_not_recognised), MaterialTheme.colorScheme.onSurface)
-        Ui.Failed -> Message(stringResource(R.string.process_failed), MaterialTheme.colorScheme.error)
+        Ui.Working -> Message(stringResource(R.string.process_working), quiet)
+        Ui.NotRecognised -> {
+            Message(stringResource(R.string.process_not_recognised), MaterialTheme.colorScheme.onSurface)
+            Actions(listOf(Action(stringResource(R.string.process_open)) { onOpen(null) }))
+        }
+        Ui.NoLanguages -> {
+            Message(stringResource(R.string.process_no_languages), MaterialTheme.colorScheme.onSurface)
+            // No language named: Models opens plainly
+            Actions(listOf(Action(stringResource(R.string.process_get_languages)) { onOpen("") }))
+        }
+        Ui.Failed -> {
+            Message(stringResource(R.string.process_failed), MaterialTheme.colorScheme.error)
+            Actions(
+                listOf(
+                    Action(stringResource(R.string.process_try_again), onRetry),
+                    Action(stringResource(R.string.process_open)) { onOpen(null) }
+                )
+            )
+        }
         is Ui.Missing -> {
             Message(stringResource(R.string.process_get_language, state.name), MaterialTheme.colorScheme.onSurface)
             Actions(listOf(Action(stringResource(R.string.process_get_languages)) { onOpen(state.code) }))
         }
         is Ui.Done -> {
-            Text(
-                stringResource(R.string.process_from_to, state.from, state.to),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            // What a tap answers ("Copied", no voice) takes this line's place, so nothing under it moves
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    stringResource(R.string.process_from_to, state.from, state.to),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (note == null) quiet else androidx.compose.ui.graphics.Color.Transparent,
+                    textAlign = TextAlign.Center,
+                    modifier = if (note == null) Modifier else Modifier.clearAndSetSemantics {}
+                )
+                if (note != null) {
+                    Text(
+                        note,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                    )
+                }
+            }
             // The original, short: a minimum of words, never a fixed box.
             Text(
                 state.source,
-                style = MaterialTheme.typography.bodyMedium,
-                color = faint,
+                style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
+                color = quiet,
                 textAlign = TextAlign.Center,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis
@@ -438,23 +544,23 @@ private fun SheetContent(
             Box(Modifier.fillMaxWidth().heightIn(max = eightLines).verticalScroll(rememberScrollState())) {
                 Text(
                     state.translated,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
                     color = MaterialTheme.colorScheme.onSurface
                 )
             }
-            val shownNote = note ?: if (clipped) stringResource(R.string.process_clipped) else null
-            if (shownNote != null) {
+            if (clipped) {
                 Text(
-                    shownNote,
+                    stringResource(R.string.process_clipped),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = faint,
+                    color = quiet,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                 )
             }
             val actions = buildList {
                 add(Action(stringResource(R.string.process_copy)) { onCopy(state) })
-                if (canReplace) add(Action(stringResource(R.string.process_replace)) { onReplace(state) })
+                // A cut text replaced would lose what was past the cap
+                if (canReplace && !clipped) add(Action(stringResource(R.string.process_replace)) { onReplace(state) })
                 add(Action(stringResource(R.string.process_share)) { onShare(state) })
                 add(Action(stringResource(R.string.process_listen)) { onListen(state) })
                 add(Action(stringResource(R.string.process_open)) { onOpen(null) })
@@ -486,7 +592,7 @@ private fun Actions(actions: List<Action>) {
     Column(verticalArrangement = Arrangement.spacedBy(ButtonGap), modifier = Modifier.fillMaxWidth()) {
         var first = true
         actions.chunked(2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(ButtonGap), modifier = Modifier.fillMaxWidth()) {
+            Row(horizontalArrangement = thumbArrangement(Arrangement.spacedBy(ButtonGap)), modifier = Modifier.fillMaxWidth()) {
                 row.forEach { action ->
                     BoldButton(onClick = action.onClick, filled = first, modifier = Modifier.weight(1f)) {
                         Text(action.label, textAlign = TextAlign.Center)

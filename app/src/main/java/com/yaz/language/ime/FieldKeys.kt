@@ -29,9 +29,19 @@ object FieldKeys {
         ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_Z, 0, 0))
     }
 
-    /** Deletes the selection, or the character before the cursor. */
+    /**
+     * Deletes the selection, or the character before the cursor, both halves of a surrogate pair together, as
+     * HeliBoard reads the code point before the cursor
+     * https://raw.githubusercontent.com/Helium314/HeliBoard/main/app/src/main/java/helium314/keyboard/latin/inputlogic/InputLogic.java#L1571-L1586
+     */
     fun backspace(ic: InputConnection) {
-        if (ic.getSelectedText(0).isNullOrEmpty()) ic.deleteSurroundingText(1, 0) else ic.commitText("", 1)
+        if (!ic.getSelectedText(0).isNullOrEmpty()) {
+            ic.commitText("", 1)
+            return
+        }
+        val lastTwo = ic.getTextBeforeCursor(2, 0)
+        val length = if (lastTwo != null && lastTwo.length == 2 && Character.isSurrogatePair(lastTwo[0], lastTwo[1])) 2 else 1
+        ic.deleteSurroundingText(length, 0)
     }
 
     /** Deletes all the text around the selection (the whole field when nothing is selected). */
@@ -65,10 +75,26 @@ object FieldKeys {
         ic.performEditorAction(if (action == EditorInfo.IME_ACTION_UNSPECIFIED) EditorInfo.IME_ACTION_DONE else action)
     }
 
-    /** Return: a new line in a multi-line field or one with no action, else the field's action. */
+    /** Return: a new line in a multi-line field, one with no action or one that keeps Enter, else the field's action. */
     fun returnKey(ic: InputConnection, info: EditorInfo?) {
-        val action = action(info)
-        if (multiLine(info) || action == EditorInfo.IME_ACTION_NONE || action == EditorInfo.IME_ACTION_UNSPECIFIED) enter(ic)
-        else ic.performEditorAction(action)
+        if (multiLine(info) || action(info) == EditorInfo.IME_ACTION_UNSPECIFIED || !sendDefaultEditorAction(ic, info, fromEnterKey = true)) {
+            enter(ic)
+        }
+    }
+
+    /**
+     * The field's action sent, unless it has none, or the key is Enter and the field keeps Enter for itself
+     * (IME_FLAG_NO_ENTER_ACTION). InputMethodService's sendDefaultEditorAction, with the action read by [action]
+     * https://raw.githubusercontent.com/aosp-mirror/platform_frameworks_base/master/core/java/android/inputmethodservice/InputMethodService.java#sendDefaultEditorAction
+     */
+    fun sendDefaultEditorAction(ic: InputConnection, ei: EditorInfo?, fromEnterKey: Boolean): Boolean {
+        if (ei != null &&
+            (!fromEnterKey || (ei.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) == 0) &&
+            action(ei) != EditorInfo.IME_ACTION_NONE
+        ) {
+            ic.performEditorAction(action(ei))
+            return true
+        }
+        return false
     }
 }

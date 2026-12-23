@@ -1,8 +1,12 @@
 package com.yaz.language.feature.models
 
 import android.text.format.Formatter
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -60,7 +64,6 @@ import com.yaz.language.translate.inFlightProgress
 import com.yaz.language.translate.localizedName
 import com.yaz.language.ui.component.BoldButton
 import com.yaz.language.ui.component.ChoiceDialog
-import com.yaz.language.ui.component.FloatingAction
 import com.yaz.language.ui.component.FloatingFrame
 import com.yaz.language.ui.component.FloatingTop
 import com.yaz.language.ui.component.GlassRadio
@@ -89,7 +92,6 @@ import org.koin.compose.koinInject
  */
 @Composable
 fun ModelsScreen(
-    onBack: () -> Unit,
     onSettings: () -> Unit,
     focus: String? = null,
     onFocused: () -> Unit = {},
@@ -134,7 +136,6 @@ fun ModelsScreen(
         networkAllowed = settings.networkAllowed,
         focus = focus,
         actions = ModelsActions(
-            onBack = onBack,
             onSettings = onSettings,
             onMic = mic.request,
             onVoiceInput = { openVoiceInputSettings(context) },
@@ -169,7 +170,6 @@ internal class SpeechUi(
 
 /** What a tap on the Models screen does. */
 internal class ModelsActions(
-    val onBack: () -> Unit = {},
     val onSettings: () -> Unit = {},
     val onMic: () -> Unit = {},
     val onVoiceInput: () -> Unit = {},
@@ -204,7 +204,7 @@ internal fun ModelsContent(
     FloatingFrame(
         bottom = 0.dp,
         scroll = pageScroll,
-        top = { FloatingTop(stringResource(R.string.models_title), leading = { FloatingAction(AppIcons.ArrowBack, stringResource(R.string.back), actions.onBack) }) }
+        top = { FloatingTop(stringResource(R.string.models_title)) }
     ) { padding ->
         Column(
             modifier = Modifier
@@ -225,7 +225,8 @@ internal fun ModelsContent(
                 )
                 EngineChoices(speech, networkAllowed, actions)
                 StatusRow(
-                    icon = AppIcons.Keyboard,
+                    // The welcome guide's icon for the same thing (WelcomeScreen's voiceInput tile)
+                    icon = AppIcons.GraphicEq,
                     title = stringResource(R.string.voice_input),
                     summary = stringResource(if (speech.voiceInput) R.string.voice_input_yes else R.string.voice_input_no),
                     ok = speech.voiceInput,
@@ -305,23 +306,34 @@ private fun EngineChoices(speech: SpeechUi, networkAllowed: Boolean, actions: Mo
             trailing = { GlassRadio(selected = !speech.usesSystem && speech.pin == pin, onClick = null) }
         )
     }
-    if (!speech.usesSystem) {
+    // The model's row comes and goes with the engine, and its bar with the fetch, on the theme's motion
+    AnimatedVisibility(
+        visible = !speech.usesSystem,
+        enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+        exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.defaultEffectsSpec())
+    ) {
         val get = { haptics.done(); if (networkAllowed) actions.onFetch() else actions.onSettings() }
+        // The row stands under both models: its words name the one it speaks of
+        val name = stringResource(R.string.whisper_name, speech.pin.label)
         ListItem(
             headlineContent = {
                 when (state) {
                     // The fetch drawn as Material 3 Expressive's wavy line, through this app's port of it
                     // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/WavyProgressIndicator.kt#LinearWavyProgressIndicator
                     is SpeechModel.State.Fetching -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        LinearWavyProgress(progress = { state.done }, modifier = Modifier.fillMaxWidth())
-                        Text(stringResource(R.string.getting_percent, (state.done * 100).toInt()))
+                        var shown by remember { mutableStateOf(false) }
+                        LaunchedEffect(Unit) { shown = true }
+                        AnimatedVisibility(shown, enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec())) {
+                            LinearWavyProgress(progress = { state.done }, modifier = Modifier.fillMaxWidth())
+                        }
+                        Text(stringResource(R.string.whisper_fetching, name, (state.done * 100).toInt()))
                     }
-                    SpeechModel.State.Ready -> Text(stringResource(R.string.on_the_phone))
-                    SpeechModel.State.Failed -> Text(stringResource(R.string.could_not_get), color = MaterialTheme.colorScheme.error)
-                    SpeechModel.State.Missing ->
-                        if (!networkAllowed) Text(stringResource(R.string.network_off_row), color = MaterialTheme.colorScheme.error)
-                        else if (speech.metered) Text(stringResource(R.string.on_mobile_data), color = MaterialTheme.colorScheme.error)
-                        else Text(stringResource(R.string.not_on_the_phone))
+                    SpeechModel.State.Ready -> Text(stringResource(R.string.on_the_phone_name, name))
+                    SpeechModel.State.Missing, SpeechModel.State.Failed ->
+                        if (!networkAllowed) Text(stringResource(R.string.whisper_network_off, name), color = MaterialTheme.colorScheme.error)
+                        else if (state == SpeechModel.State.Failed) Text(stringResource(R.string.whisper_failed, name), color = MaterialTheme.colorScheme.error)
+                        else if (speech.metered) Text(stringResource(R.string.whisper_mobile_data, name), color = MaterialTheme.colorScheme.error)
+                        else Text(stringResource(R.string.whisper_missing, name))
                 }
             },
             trailingContent = {
@@ -384,16 +396,16 @@ private fun LanguageRowView(
             lit = false
         }
     }
-    val wash by animateFloatAsState(if (lit) 0.22f else 0f, tween(600), label = "wash")
+    val wash by animateFloatAsState(if (lit) 0.22f else 0f, MaterialTheme.motionScheme.slowEffectsSpec(), label = "wash")
 
     ListItem(
         headlineContent = { Text(row.language.localizedName(), color = MaterialTheme.colorScheme.onSurface) },
         supportingContent = {
-            val error = failed || (!row.installed && progress == null && !networkAllowed)
+            val error = (failed && networkAllowed) || (!row.installed && progress == null && !networkAllowed)
             val summary = when {
                 english -> stringResource(R.string.english_pivot)
                 progress != null -> stringResource(R.string.getting_percent, (progress * 100).toInt())
-                failed -> stringResource(R.string.could_not_get)
+                failed && networkAllowed -> stringResource(R.string.could_not_get)
                 row.installed -> stringResource(R.string.on_the_phone_size, size)
                 !networkAllowed -> stringResource(R.string.network_off_row)
                 else -> size
@@ -403,7 +415,12 @@ private fun LanguageRowView(
             // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/WavyProgressIndicator.kt#LinearWavyProgressIndicator
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(summary, color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                if (progress != null && !english) LinearWavyProgress(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                AnimatedVisibility(
+                    visible = progress != null && !english,
+                    enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec())
+                ) {
+                    LinearWavyProgress(progress = { progress ?: 1f }, modifier = Modifier.fillMaxWidth())
+                }
             }
         },
         trailingContent = if (english) null else ({
@@ -411,7 +428,7 @@ private fun LanguageRowView(
                 progress != null -> QuietButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
                 row.installed -> QuietButton(onClick = onDelete) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
                 else -> BoldButton(onClick = onGet) {
-                    Text(stringResource(if (failed) R.string.retry else if (networkAllowed) R.string.get else R.string.settings))
+                    Text(stringResource(if (!networkAllowed) R.string.settings else if (failed) R.string.retry else R.string.get))
                 }
             }
         }),

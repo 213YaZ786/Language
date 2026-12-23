@@ -39,7 +39,8 @@ class Asked(
             language = Extras.language(intent) ?: phoneLanguage,
             silenceMs = Extras.silence(intent),
             prompt = Extras.prompt(intent),
-            caption = intent.getStringExtra(RecognizerIntent.EXTRA_PROMPT)?.trim()?.take(200)?.takeIf { it.isNotEmpty() },
+            caption = runCatching { intent.getStringExtra(RecognizerIntent.EXTRA_PROMPT) }.getOrNull()
+                ?.trim()?.take(200)?.takeIf { it.isNotEmpty() },
             sound = TestSound.of(context, intent),
         )
     }
@@ -69,6 +70,9 @@ class RecognizeViewModel(context: Context, private val speech: VoiceSpeech) : Vi
     val result: StateFlow<String?> = _result.asStateFlow()
     private var starting: Job? = null
 
+    /** Whether words of a listening that was cut are on the panel: a silence after them sends them too. */
+    private var kept = false
+
     private val listener = object : Dictation.Listener {
         override fun partial(text: String) = _heard.update { it.copy(partial = text) }
 
@@ -78,8 +82,11 @@ class RecognizeViewModel(context: Context, private val speech: VoiceSpeech) : Vi
 
         override fun stopped(why: Dictation.Why) {
             val words = _heard.value.text.trim()
-            val handed = words.isNotBlank() && (why == Dictation.Why.USER || why == Dictation.Why.SILENCE)
+            val handed = words.isNotBlank() &&
+                (why == Dictation.Why.USER || why == Dictation.Why.SILENCE || (why == Dictation.Why.NO_SPEECH && kept))
             if (why == Dictation.Why.NO_MICROPHONE_RIGHT) _problem.value = Problem.MICROPHONE
+            // The recognizer lacks the language: another engine is the way out, not another try
+            if (why == Dictation.Why.UNAVAILABLE) _problem.value = Problem.ENGINE
             _heard.update { it.copy(phase = Phase.IDLE, partial = "", level = 0f, note = if (handed) null else noteFor(why) ?: "Nothing heard") }
             if (handed) _result.value = words
         }
@@ -95,13 +102,18 @@ class RecognizeViewModel(context: Context, private val speech: VoiceSpeech) : Vi
         _heard.update { it.copy(phase = Phase.IDLE, note = noteFor(Dictation.Why.NO_MICROPHONE_RIGHT)) }
     }
 
-    /** Starts listening, with the language, silence and words [asked]; the engine is the one that is ready. */
+    /**
+     * Starts listening, with the language, silence and words [asked]; the engine is the one that is ready. The words
+     * already on the panel stay, the new ones come after them.
+     */
     fun start(asked: Asked) {
         if (_heard.value.phase != Phase.IDLE) return
         _problem.value = null
-        _heard.value = Heard(phase = Phase.STARTING)
+        val words = _heard.value.committed
+        kept = words.isNotBlank()
+        _heard.value = Heard(phase = Phase.STARTING, committed = words)
         starting = viewModelScope.launch {
-            val engine = if (asked.sound != null) Dictation.Engine.WHISPER else speech.engine()
+            val engine = if (asked.sound != null) Dictation.Engine.WHISPER else speech.engine(asked.language)
             if (engine == null) {
                 _problem.value = Problem.ENGINE
                 _heard.update { it.copy(phase = Phase.IDLE, note = "No speech engine yet") }
@@ -120,19 +132,20 @@ class RecognizeViewModel(context: Context, private val speech: VoiceSpeech) : Vi
     }
 
     /**
-     * Ends listening. With [flush] the words still held are written out first (the user tapped the mic); without,
-     * they are dropped and nothing more is reported (the panel was left or cancelled).
+     * Ends listening. With [flush] the words still held are written out first (the user tapped the mic); without, the
+     * microphone is cut, nothing more is reported and the words shown stay (the panel was left or cancelled).
      */
     fun stop(flush: Boolean) {
         val phase = _heard.value.phase
-        if (phase == Phase.IDLE || phase == Phase.STOPPING) return
+        // A cancel cuts even the writing out, nothing is handed back; only a second flush has nothing to add
+        if (phase == Phase.IDLE || (flush && phase == Phase.STOPPING)) return
         if (flush && phase == Phase.LISTENING) {
             _heard.update { it.copy(phase = Phase.STOPPING) }
             dictation.stop(true)
         } else {
             starting?.cancel()
             dictation.stop(false)
-            _heard.update { it.copy(phase = Phase.IDLE, partial = "", level = 0f) }
+            _heard.update { it.copy(phase = Phase.IDLE, committed = it.text, partial = "", level = 0f) }
         }
     }
 

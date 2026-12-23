@@ -1,10 +1,14 @@
 package com.yaz.language.screenshot
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.FontScale
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.yaz.language.feature.home.GetItem
 import com.yaz.language.feature.home.Heard
 import com.yaz.language.feature.home.HomeContent
+import com.yaz.language.feature.home.PICK_NONE
+import com.yaz.language.feature.home.PICK_SOURCE
 import com.yaz.language.feature.home.TranslateUi
 import com.yaz.language.translate.DownloadStatus
 import com.yaz.language.translate.Language
@@ -39,8 +43,8 @@ class HomeScreenshotTest : ScreenshotBase() {
 
     // The screen with nothing wired: a tap does nothing, the pictures show the state.
     @Composable
-    private fun Home(ui: TranslateUi, input: String = "", clipped: Boolean = false) = HomeContent(
-        ui = ui, input = input, heard = Heard(), clipped = clipped, hasClipboardText = true,
+    private fun Home(ui: TranslateUi, input: String = "", clipped: Boolean = false, picker: Int = PICK_NONE) = HomeContent(
+        ui = ui, input = input, heard = Heard(), clipped = clipped, hasClipboardText = true, picker = picker,
         speaking = false, noVoice = false,
         onModels = {}, onSettings = {}, onSource = {}, onTarget = {}, onSwap = {}, onInput = {}, onPaste = {},
         onMic = {}, onClear = {}, onDetected = {}, onCopy = {}, onListen = {}, onShare = {}, onGet = {}, onCancel = {}
@@ -48,6 +52,13 @@ class HomeScreenshotTest : ScreenshotBase() {
 
     @Test
     fun empty() = capture("home_empty") { Home(base) }
+
+    // The source language list open over Home, on a phone: the case above, its dialog shown
+    // (https://github.com/213YaZ786/Language/blob/main/app/src/test/java/com/yaz/language/screenshot/HomeScreenshotTest.kt#HomeScreenshotTest)
+    @Test
+    fun sourceList() = capture("home_source_list", window = true, screens = listOf("phone" to "w411dp-h914dp-420dpi")) {
+        Home(base, picker = PICK_SOURCE)
+    }
 
     @Test
     fun translation() = capture("home_translation") {
@@ -80,6 +91,29 @@ class HomeScreenshotTest : ScreenshotBase() {
             base.copy(detected = arabic, toGet = listOf(GetItem(arabic, 31_000_000L, DownloadStatus.Running(done = 42L, total = 100L)))),
             input = "مرحبا، كيف حالك؟"
         )
+    }
+
+    // The largest font, as Now in Android's topAppBar_hugeFont sets it
+    // https://github.com/android/nowinandroid/blob/main/core/designsystem/src/test/kotlin/com/google/samples/apps/nowinandroid/core/designsystem/TopAppBarScreenshotTests.kt#topAppBar_hugeFont
+    // not ported: topAppBar_multipleThemes, NiaTopAppBarExample (in app/src/test/java/com/yaz/language/screenshot/ScreenshotBase.kt#capture)
+    @Test
+    fun hugeFont() = capture("home_huge_font", screens = listOf("phone" to "w411dp-h914dp-420dpi")) {
+        DeviceConfigurationOverride(DeviceConfigurationOverride.FontScale(2f)) {
+            Home(base.copy(source = english, detected = french, output = "Hello, how are you?"), input = "Bonjour, comment allez-vous ?", clipped = true)
+        }
+    }
+
+    // A narrow phone and a right to left one, each window set by its qualifiers as Now in Android's captureForDevice
+    // sets a device spec
+    // https://github.com/android/nowinandroid/blob/main/core/screenshot-testing/src/main/kotlin/com/google/samples/apps/nowinandroid/core/testing/util/ScreenshotHelper.kt#captureForDevice
+    @Test
+    fun narrow() = capture("home_narrow", screens = listOf("phone320" to "w320dp-h640dp-420dpi")) {
+        Home(base.copy(source = english, detected = french, output = "Hello, how are you?"), input = "Bonjour, comment allez-vous ?")
+    }
+
+    @Test
+    fun rightToLeft() = capture("home_rtl", screens = listOf("phone" to "ar-ldrtl-w411dp-h914dp-420dpi")) {
+        Home(base.copy(onPhone = setOf("en", "ar"), detected = arabic, output = "Hello, how are you?"), input = "مرحبا، كيف حالك؟")
     }
 
     @Test

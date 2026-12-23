@@ -1,6 +1,7 @@
 package com.yaz.language.core.voice
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioFormat
@@ -20,7 +21,8 @@ interface PcmSource {
     fun start()
     /**
      * Fills [buffer] with the next sound and gives how many samples: -1 when the source is over (the end of a file:
-     * the words still held are written out), another negative number when it failed.
+     * the words still held are written out), another negative number when it failed, 0 when nothing has come within a
+     * moment (a stream that waits): the caller asks again, and a stop or a cancel is seen meanwhile.
      */
     fun read(buffer: ShortArray): Int
     fun release()
@@ -44,6 +46,8 @@ class MicSource(private val attribution: Context? = null) : PcmSource {
 
     override val realTime: Boolean get() = true
 
+    // Callers check RECORD_AUDIO; a refusal is the SecurityException the session catches, as Transcribro's service does.
+    @SuppressLint("MissingPermission")
     override fun start() {
         val format = AudioFormat.Builder()
             .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
@@ -154,6 +158,13 @@ class Dictation(private val context: Context) {
          * https://github.com/Kaljurand/speechutils/blob/master/app/src/main/java/ee/ioc/phon/android/speechutils/AbstractAudioRecorder.java
          */
         fun level(rmsDb: Float) = Unit
+        /**
+         * The voice detector heard speech begin, then end: at each utterance, before its words are written out, as
+         * Transcribro's service reports them on its detector's "start" and "end"
+         * https://raw.githubusercontent.com/soupslurpr/Transcribro/main/app/src/main/kotlin/dev/soupslurpr/transcribro/recognitionservice/MainRecognitionService.kt#onStartListening
+         */
+        fun beginningOfSpeech() = Unit
+        fun endOfSpeech() = Unit
         /** The language heard (whisper's code, "fr"), after the first phrase written out: whisper_full_lang_id. */
         fun language(code: String) = Unit
         /**
@@ -271,6 +282,16 @@ class Dictation(private val context: Context) {
             if (!cancelled) listener.level(rmsDb)
         }
 
+        // The recognizer's begin and end of speech passed on, as Transcribro's service reports them
+        // https://raw.githubusercontent.com/soupslurpr/Transcribro/main/app/src/main/kotlin/dev/soupslurpr/transcribro/recognitionservice/MainRecognitionService.kt#onStartListening
+        override fun beginningOfSpeech() {
+            if (!cancelled) listener.beginningOfSpeech()
+        }
+
+        override fun endOfSpeech() {
+            if (!cancelled) listener.endOfSpeech()
+        }
+
         override fun ended(error: Int) {
             finished(this)
             if (cancelled) return
@@ -301,6 +322,8 @@ class Dictation(private val context: Context) {
         @Volatile private var stopRequested = false
         @Volatile private var flush = false
         @Volatile private var cancelled = false
+        /** Stopped without flush: the owner left, nothing more is told it, whatever ends the listening meanwhile. */
+        private var dropped = false
         @Volatile private var why = Why.USER
         @Volatile private var spoke = false
         @Volatile private var writerGone = false
@@ -318,12 +341,14 @@ class Dictation(private val context: Context) {
             try {
                 source.start()
             } catch (denied: SecurityException) {
-                main.post { finished(this); listener.stopped(Why.NO_MICROPHONE_RIGHT) }
+                main.post { finished(this); if (!dropped) listener.stopped(Why.NO_MICROPHONE_RIGHT) }
                 source.release()
                 return true
             } catch (failed: RuntimeException) {
+                // A microphone that cannot be had is a failure of the sound, not a missing language
+                main.post { finished(this); if (!dropped) listener.stopped(Why.FAILED) }
                 source.release()
-                return false
+                return true
             }
             Thread({ listen(vadFile) }, "dictation-listen").start()
             Thread({ write(model) }, "dictation-write").start()
@@ -333,6 +358,7 @@ class Dictation(private val context: Context) {
         override fun stop(flush: Boolean) {
             this.flush = flush
             if (!flush) {
+                dropped = true
                 cancelled = true
                 Whisper.abort(true)
             }
@@ -362,6 +388,7 @@ class Dictation(private val context: Context) {
                         break
                     }
                     if (n < 0) { fail(Why.FAILED); break }
+                    if (n == 0) continue
                     // Kõnele's getRmsdb over the samples just read (see Listener.level)
                     var squares = 0L
                     for (k in 0 until n) squares += shorts[k].toLong() * shorts[k]
@@ -417,7 +444,11 @@ class Dictation(private val context: Context) {
                     why = if (event.reason == VadSegmenter.Reason.SILENCE) Why.SILENCE else Why.NO_SPEECH
                     stopRequested = true
                 }
-                VadSegmenter.Event.Speech -> spoke = true
+                VadSegmenter.Event.Speech -> {
+                    spoke = true
+                    if (!cancelled) main.post { if (!cancelled) listener.beginningOfSpeech() }
+                }
+                VadSegmenter.Event.End -> if (!cancelled) main.post { if (!cancelled) listener.endOfSpeech() }
             }
         }
 
@@ -469,7 +500,7 @@ class Dictation(private val context: Context) {
                 val reported = if (cancelled && why == Why.USER) null else why
                 main.post {
                     finished(this)
-                    if (reported != null) listener.stopped(reported)
+                    if (reported != null && !dropped) listener.stopped(reported)
                 }
             }
         }

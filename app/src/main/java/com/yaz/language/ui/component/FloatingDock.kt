@@ -7,17 +7,24 @@ import androidx.compose.ui.graphics.Color
 import com.yaz.language.ui.glass.glassFloating
 import com.yaz.language.ui.glass.LocalGlassBackdrop
 import com.yaz.language.ui.glass.LocalGlass
-import com.yaz.language.ui.theme.zone
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -41,6 +48,9 @@ import kotlin.math.roundToInt
  */
 val LocalDockPadding = staticCompositionLocalOf { 0.dp }
 
+/** The ring of the dock around its tabs; each tab's touch target takes its share of it. */
+private val DockPadding: Dp = 8.dp
+
 /** Height of the dock plus the gap under it, for [LocalDockPadding]. */
 val DockClearance: Dp = 96.dp
 
@@ -63,6 +73,7 @@ data class DockItem(val icon: ImageVector, val label: String, val dot: Boolean =
  * [vertical] stacks the same pill upright, for the left edge of a tablet or
  * a phone on its side. Same shape, colours and icons, so both read as one app.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun FloatingDock(
     items: List<DockItem>,
@@ -83,31 +94,49 @@ fun FloatingDock(
 
     val haptics = rememberHaptics()
 
-    // In glass, the dock bends the tabs under it, with no edge nor shadow,
+    // In glass, the dock bends the tabs under it, with no edge (Suite U19),
     // and the chosen tab is a drop of glass in the accent that stretches as
-    // it slides from one tab to the next.
+    // it slides from one tab to the next. Its shadow is a floating toolbar's,
+    // glass or not: FloatingToolbarDefaults.ContainerExpandedElevation.
+    // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/FloatingToolbar.kt#FloatingToolbarDefaults
+    // Glass off, the dock is Material's floating toolbar: its standard colours, shape and elevation.
+    // Its container was the zone tint, the very tone of the cards under it, so the list seemed to run
+    // through the icons; the toolbar's own surfaceContainer sets it apart as Material does.
+    // not ported: FloatingToolbarDefaults' sizes, ContentPadding, ScreenOffset, animationSpec,
+    // exitAlwaysScrollBehavior, the enter and exit transitions, the FAB colours and buttons (the dock
+    // keeps its own 64 by 48 tabs, the pager's motion and has no FAB)
     val look = LocalGlass.current
     val backdrop = LocalGlassBackdrop.current
     val glass = look != null && backdrop != null
+    val dockElevation = FloatingToolbarDefaults.ContainerExpandedElevation
+    val toolbarColors = FloatingToolbarDefaults.standardFloatingToolbarColors()
+    // The drop: by night the accent tint, by day a pale wash of the accent on the ground's side whatever the wallpaper
+    // (groundSide), the chosen icon by its ratio against it (readableOver, point 169).
+    val scheme = MaterialTheme.colorScheme
+    val dropTint = if (!glass) null else if (look!!.dark) look.accentTint else groundSide(scheme.primaryContainer, scheme.onPrimaryContainer, false).copy(alpha = 0.42f)
+    val chosenTint = if (!glass) {
+        scheme.onSecondaryContainer
+    } else {
+        readableOver(washedGround(look!!.ground, dropTint!!), if (look.dark) scheme.onSurface else scheme.onSecondaryContainer, scheme.onSurface, SIGN_CONTRAST)
+    }
     Surface(
-        shape = CircleShape,
-        // Tinted like every zone, with the edge the buttons carry, so the
-        // dock reads as the row of actions it is.
-        color = if (glass) Color.Transparent else MaterialTheme.colorScheme.zone,
-        border = if (glass) null else boldBorder(),
-        shadowElevation = if (glass) 0.dp else 8.dp,
-        tonalElevation = if (glass) 0.dp else 2.dp,
+        shape = if (glass) CircleShape else FloatingToolbarDefaults.ContainerShape,
+        // No border: in glass the blur is the container, else the toolbar's opaque one.
+        color = if (glass) Color.Transparent else toolbarColors.toolbarContainerColor,
+        contentColor = if (glass) LocalContentColor.current else toolbarColors.toolbarContentColor,
+        shadowElevation = if (glass) 0.dp else dockElevation,
         // A drag that starts on the dock scrolls the screen's content (FloatingFrame's LocalFrameScroll,
         // after Material Components' HeaderBehavior): no dead zone at the bottom.
-        modifier = (if (glass) modifier.glassFloating(backdrop!!, CircleShape, look!!) else modifier).then(LocalFrameScroll.current)
+        modifier = (if (glass) modifier.glassFloating(backdrop!!, CircleShape, look!!, shadowElevation = dockElevation) else modifier).then(LocalFrameScroll.current)
     ) {
-        Box(Modifier.padding(8.dp)) {
+        Box {
             // Half way between two tabs the drop is at its longest.
             val stretch = if (glass) sin(PI.toFloat() * (animated - floor(animated))) * 0.35f else 0f
             val along = if (vertical) itemHeight else itemWidth
             val extraPx = with(LocalDensity.current) { (along * stretch).toPx() }
             Box(
                 Modifier
+                    .padding(DockPadding)
                     .offset {
                         val step = (animated * stepPx - extraPx / 2f).roundToInt()
                         if (vertical) IntOffset(0, step) else IntOffset(step, 0)
@@ -119,7 +148,7 @@ fun FloatingDock(
                     .then(
                         if (glass) {
                             // By day a pale wash of the accent, whatever the wallpaper: the dark icon on it stays clear.
-                            Modifier.glassFloating(backdrop!!, CircleShape, look!!, tint = if (look.dark) look.accentTint else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f), lens = 1.6f)
+                            Modifier.glassFloating(backdrop!!, CircleShape, look!!, tint = dropTint!!, lens = 1.6f)
                         } else {
                             Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer)
                         }
@@ -131,28 +160,64 @@ fun FloatingDock(
                     val tint = lerp(
                         MaterialTheme.colorScheme.onSurfaceVariant,
                         // On the dark wash of the night the chosen one is light, as the night's text.
-                        if (glass && look!!.dark) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSecondaryContainer,
+                        chosenTint,
                         closeness
                     )
+                    // NavigationBarItem: the entire item is selectable (Role.Tab, its own interactionSource, no
+                    // indication of its own) and reaches the bar's edge, while only the indicator pill shows the
+                    // ripple. Here the item takes the dock's padding on its outer sides: across the dock on both
+                    // sides, along it before the first tab and after the last (the tabs touch, so no gap is left
+                    // between neighbours); the 64 by 48 dp pill inside it is drawn as before.
+                    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/NavigationBar.kt#NavigationBarItem
+                    // The dock's own sliding drop and the tint's closeness stand for the item's animated colours and
+                    // indicator.
+                    // not ported: styledIcon, styledLabel, alphaAnimationProgress, sizeAnimationProgress (in FloatingDock.kt#FloatingDock)
+                    // not ported: NavigationBarItemLayout (platform: one icon, no label slot)
+                    // not ported: MappedInteractionSource (platform: internal to Material three)
+                    // not ported: weight, defaultMinSize (platform: the dock keeps its tab size)
+                    val interactionSource = remember { MutableInteractionSource() }
+                    val first = index == 0
+                    val last = index == items.lastIndex
+                    val itemPadding = if (vertical) {
+                        PaddingValues(start = DockPadding, end = DockPadding, top = if (first) DockPadding else 0.dp, bottom = if (last) DockPadding else 0.dp)
+                    } else {
+                        PaddingValues(start = if (first) DockPadding else 0.dp, end = if (last) DockPadding else 0.dp, top = DockPadding, bottom = DockPadding)
+                    }
                     Box(
                         modifier = Modifier
-                            .size(itemWidth, itemHeight)
-                            .clip(CircleShape)
-                            .clickable(onClickLabel = item.label, role = Role.Tab) {
-                                // Firm: moving to another tab is taking the
-                                // whole screen somewhere else, not pressing a
-                                // button on the one you are reading.
-                                haptics.firm()
-                                onSelect(index)
-                            },
+                            .selectable(
+                                selected = index == animated.roundToInt(),
+                                onClick = {
+                                    // Firm: moving to another tab is taking the
+                                    // whole screen somewhere else, not pressing a
+                                    // button on the one you are reading.
+                                    haptics.firm()
+                                    onSelect(index)
+                                },
+                                role = Role.Tab,
+                                interactionSource = interactionSource,
+                                indication = null
+                            )
+                            .padding(itemPadding),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(item.icon, contentDescription = item.label, tint = tint)
-                        if (item.dotColor == Color.Unspecified) NewDot(item.dot, Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = if (vertical) 6.dp else 14.dp))
-                        else if (item.dot) Box(
-                            Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = if (vertical) 6.dp else 14.dp)
-                                .size(10.dp).background(item.dotColor, CircleShape)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(itemWidth, itemHeight)
+                                .clip(CircleShape)
+                                .indication(interactionSource, ripple()),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(item.icon, contentDescription = item.label, tint = tint)
+                            // The badge's place as BadgedBox gives it: a box of the anchor's own layout, at its top end
+                            // (placeRelative, mirrored right to left), the badge inside it; NewDot's own box sits inside
+                            // its AnimatedVisibility, where an alignment never reaches the pill (point 163).
+                            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Badge.kt#BadgedBox
+                            // not ported: BadgedBox's Layout, its anchor and badge measured apart, BadgeEndRuler and BadgeTopRuler, the offsets by content (platform: the pill already holds the anchor)
+                            val badge = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = if (vertical) 6.dp else 14.dp)
+                            if (item.dotColor == Color.Unspecified) Box(modifier = badge) { NewDot(item.dot) }
+                            else if (item.dot) Box(modifier = badge.size(10.dp).background(item.dotColor, CircleShape))
+                        }
                     }
                 }
             }

@@ -22,7 +22,10 @@ val whisperSrc = File(whisperRoot, "whisper.cpp-$whisperVersion")
 
 android {
     namespace = "com.yaz.language"
-    compileSdk = 37
+    // Compose 1.13.1 needs API 37.1 or newer: AGP 9's compileSdk block, with its minor level.
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
     // The engine's NDK (engine.yml), so the libc++_shared.so whisper's CMake packs is the engine's
     // (offline-translator's app/build.gradle.kts line 16 sets ndkVersion the same way).
     ndkVersion = "28.2.13676358"
@@ -31,8 +34,8 @@ android {
         applicationId = "com.yaz.language"
         minSdk = 31
         targetSdk = 37
-        versionCode = 6
-        versionName = "0.1.5"
+        versionCode = 20261200
+        versionName = "2026.12.0"
         // 64-bit ARM phones, and the x86_64 emulators (as Keyboard's app/build.gradle.kts lists its ABIs).
         ndk {
             abiFilters.clear()
@@ -207,8 +210,8 @@ tasks.configureEach {
 val engineRelease = "https://github.com/213YaZ786/Language/releases/download/engine-0.8.7-p1"
 // uniffi loads "bindings" (findLibraryName in uniffi/bindings/bindings.kt), so every ABI's file is libbindings.so.
 val engineLibraries = mapOf(
-    "arm64-v8a" to ("libbindings-arm64-v8a.so" to "e5e691b561cf23dedb553e9ef5c0758050fb19f721a85cbe0f5bbecc4d73ebac"),
-    "x86_64" to ("libbindings-x86_64.so" to "5ca25eda48d82178c3184304c4560a3158228072eb0b792396f4a4c04423d78f")
+    "arm64-v8a" to ("libbindings-arm64-v8a.so" to "4e3ee80e55299590702a56a47e17d04b546875adde0ec50521a16fc2fad65f19"),
+    "x86_64" to ("libbindings-x86_64.so" to "4fa952c83b4b36f382fb97ec65b74b63a281408c9d982c8a7c5d2b5c54d1d813")
 )
 val engineKotlin = "bindings-kotlin.tar.gz" to "75e976407efba0e9d094be52419783df77a45a7327a39a0a1e16d69e5f193ef5"
 val engineJniDir = layout.buildDirectory.dir("engine/jniLibs")

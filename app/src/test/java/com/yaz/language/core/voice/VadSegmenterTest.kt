@@ -159,6 +159,21 @@ class VadSegmenterTest {
         assertEquals(0, again.stops().size)
     }
 
+    // Same protocol: the "start" and "end" Transcribro's detector reports for each utterance
+    // https://raw.githubusercontent.com/soupslurpr/Transcribro/main/app/src/main/kotlin/dev/soupslurpr/transcribro/recognitionservice/MainRecognitionService.kt#onStartListening
+    @Test
+    fun theEndOfSpeechIsToldOnceEvenWhenTooShortToBeAPhrase() {
+        val s = VadSegmenter()
+        val click = feed(s, 2, 0.9f, 1f) + feed(s, ms(1_100), 0.05f, 0f)
+        assertEquals(1, click.count { it is VadSegmenter.Event.Speech })
+        assertEquals(1, click.count { it is VadSegmenter.Event.End })
+        assertTrue(click.phrases().isEmpty())
+        // speech, then the caller's stop: the end comes with the phrase, and only once
+        feed(s, ms(1_000), 0.9f, 1f)
+        assertEquals(1, s.flush().count { it is VadSegmenter.Event.End })
+        assertTrue(s.flush().isEmpty())
+    }
+
     @Test
     fun soundAndProbabilitiesMustMatch() {
         val s = VadSegmenter()

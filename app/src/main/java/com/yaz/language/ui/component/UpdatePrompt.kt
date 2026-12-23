@@ -99,7 +99,9 @@ fun UpdatePrompt(mode: UpdateMode, currentVersion: String, busy: () -> Boolean =
                     LoadingMark(size = 28.dp)
                     Text("Downloading")
                 }
-                Step.FAILED -> Text("The update could not be installed.")
+                // GrapheneOS App Store's words, one short line without a period:
+                // https://github.com/GrapheneOS/AppStore/blob/main/app/src/main/res/values/strings.xml#notif_installation_failed
+                Step.FAILED -> Text("Installation failed")
             }
         },
         confirmButton = {

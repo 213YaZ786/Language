@@ -21,6 +21,9 @@ object TranslateGuards {
     /** With [EXTRA_OPEN_MODELS], the code of the language to get (a String), when one is named. */
     const val EXTRA_MODELS_LANGUAGE = "com.yaz.language.extra.OPEN_MODELS_LANGUAGE"
 
+    /** The text the panel's "Open in Language" hands to Home (a CharSequence, cut at [MAX_CHARS] + 1 at most). */
+    const val EXTRA_HOME_TEXT = "com.yaz.language.extra.HOME_TEXT"
+
     /** True when [text] may be translated: present and no longer than [MAX_CHARS]. */
     fun withinCap(text: CharSequence?): Boolean = text != null && text.length <= MAX_CHARS
 

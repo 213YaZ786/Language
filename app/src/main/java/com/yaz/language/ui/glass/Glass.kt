@@ -24,18 +24,20 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.luminance
+import com.yaz.language.ui.component.groundSide
 
 /*
  * Liquid glass over Material You.
  *
  * Material You gives the colour, the glass gives the matter. Every zone of
  * the app, and the few controls floating above it, is a pane of glass: it
- * bends what lies behind it near its edges (lensing), takes a light tint of
- * the theme, and catches the light in a bright hairline, brighter on its top
- * and bottom edges. No drop shadow: the shapes stay those of the app.
+ * bends what lies behind it near its edges (lensing) and takes a light tint of
+ * the theme, inside its shape only. No rim, bevel, specular or glass shadow
+ * (Suite U19, 2026-12-03): borders, outlines and elevation are Material 3's
+ * own, by component; with glass off the app is stock Material You.
  *
- * Behind the zones lies an ambient light: soft halos in the wallpaper's
- * colours over the page's own ground. Because that light is known, a zone
+ * Behind the zones lies an ambient light: one soft wash of the container
+ * tone from the top over the page's own ground. Because that light is known, a zone
  * computes the part of it that it bends on its own, in a shader, without
  * capturing the screen, so a list of cards costs almost nothing. The floating
  * controls do capture what scrolls under them, see GlassBackdrop.
@@ -61,20 +63,24 @@ class GlassLook(
     /** The tint of the drop that marks the chosen tab or the switched on state. */
     val accentTint: Color,
     /**
-     * The quiet glass: a blur, one flat translucent tint and the hairline rim, nothing else (no lens,
-     * bevel, specular or shadow). Haze's materials, https://github.com/chrisbanes/haze/blob/main/haze-materials/src/commonMain/kotlin/dev/chrisbanes/haze/blur/materials/HazeMaterials.kt
-     * (Apache-2.0); the long press menu's pane (dialogGlass), the user, 2026-11-01.
+     * The quiet glass: what lies behind, with Kyant0's colour controls, a blur and its lens (a floating
+     * pane over a backdrop, see GlassBackdrop) and one flat translucent tint (DialogContent's containerColor),
+     * inside the shape. Kyant0/AndroidLiquidGlass's DialogContent
+     * (Apache-2.0), https://github.com/Kyant0/AndroidLiquidGlass/blob/kmp/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/destinations/DialogContent.kt
+     * (the user, 2026-11-06: too opaque, no liquid inside).
      */
-    val quiet: Boolean = false
+    val quiet: Boolean = false,
+    /** With [quiet], the zones keep GlassZone's own shader (the ground bent at their edge) under quietFill instead of one flat tint. */
+    val liquidZones: Boolean = false
 )
 
 val LocalGlass = staticCompositionLocalOf<GlassLook?> { null }
 
 /** The glass for [scheme], or null when [enabled] is false. */
 @Composable
-fun rememberGlassLook(scheme: ColorScheme, enabled: Boolean, quiet: Boolean = false): GlassLook? =
-    remember(scheme, enabled, quiet) {
-        if (enabled) glassLookOf(scheme, quiet) else null
+fun rememberGlassLook(scheme: ColorScheme, enabled: Boolean, quiet: Boolean = false, liquidZones: Boolean = false): GlassLook? =
+    remember(scheme, enabled, quiet, liquidZones) {
+        if (enabled) glassLookOf(scheme, quiet, liquidZones) else null
     }
 
 /**
@@ -82,28 +88,40 @@ fun rememberGlassLook(scheme: ColorScheme, enabled: Boolean, quiet: Boolean = fa
  * The body of rememberGlassLook moved out of remember, which wraps a plain factory as in
  * Jetpack Compose's state guide (https://developer.android.com/develop/ui/compose/state).
  */
-fun glassLookOf(scheme: ColorScheme, quiet: Boolean = false): GlassLook {
+fun glassLookOf(scheme: ColorScheme, quiet: Boolean = false, liquidZones: Boolean = false): GlassLook {
     val dark = scheme.background.luminance() < 0.5f
-    // Quiet: the fill of the long press menu's pane (dialogGlass), between Haze's thin and regular
-    // tints (https://github.com/chrisbanes/haze/blob/main/haze-materials/src/commonMain/kotlin/dev/chrisbanes/haze/blur/materials/HazeMaterials.kt), the user, 2026-11-01.
-    val quietFill = if (dark) Color(0xFF121212).copy(alpha = 0.62f) else Color(0xFFFAFAFA).copy(alpha = 0.72f)
+    // Quiet: DialogContent's containerColor, Kyant0/AndroidLiquidGlass (Apache-2.0),
+    // https://github.com/Kyant0/AndroidLiquidGlass/blob/kmp/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/destinations/DialogContent.kt
+    // (alpha 0.25 by day since point 56, the page's blur reads through the dock; 0.4 by night), laid over its blur,
+    // colour controls and lens. The colour is the scheme's surfaceContainer, not a fixed grey, so the glass follows Material You.
+    // Ported from https://raw.githubusercontent.com/213YaZ786/Frontr/main/app/src/main/java/com/frontr/app/ui/glass/Glass.kt#rememberGlassLook
+    val quietFill = scheme.surfaceContainer.copy(alpha = if (dark) 0.4f else 0.25f)
+    // A quiet zone on the page (ZoneSurface: a card, a tile, a row) takes Material's filled card role, so it stands apart
+    // from the ground by its tone as Material separates surfaces, at the dialog pane's own alphas (ZoneDialog's dialogGlass,
+    // 0.72 by day, 0.62 by night); a floating pane keeps quietFill (floatTint), its blur showing through.
+    // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/FilledCardTokens.kt#ContainerColor
+    // (FilledCardTokens.ContainerColor = ColorSchemeKeyTokens.SurfaceContainerHighest)
+    val quietZone = scheme.surfaceContainerHighest.copy(alpha = if (dark) 0.62f else 0.72f)
     return GlassLook(
         dark = dark,
         ground = scheme.background,
+        // One wash of the container tone from the top, chosen on pictures 2026-12-18 (point 97), the kit's linear
+        // falloff as drawn: the former third halo's colour and alphas, at the top centre, 1.2 of the window's width.
+        // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/glass/Glass.kt#glassLookOf
         halos = listOf(
-            Halo(0.15f, 0.18f, 0.55f, scheme.primary.copy(alpha = if (dark) 0.30f else 0.35f)),
-            Halo(0.95f, 0.45f, 0.60f, scheme.tertiary.copy(alpha = if (dark) 0.24f else 0.30f)),
-            Halo(0.25f, 0.85f, 0.55f, scheme.primaryContainer.copy(alpha = if (dark) 0.55f else 0.80f)),
-            Halo(0.80f, 0.95f, 0.40f, scheme.primary.copy(alpha = 0.22f))
+            // On the ground's side whatever the wallpaper (groundSide, point 169): the container on Material's baseline.
+            Halo(0.5f, 0f, 1.2f, groundSide(scheme.primaryContainer, scheme.onPrimaryContainer, dark).copy(alpha = if (dark) 0.55f else 0.80f))
         ),
         // Clear enough for the light behind to show through, as polished glass.
-        zoneTint = if (quiet) quietFill else if (dark) scheme.surfaceContainerLow.copy(alpha = 0.34f) else Color.White.copy(alpha = 0.32f),
+        // Liquid zones: the floating panes' clear tint, laid by GlassZone's shader over the bent ground.
+        zoneTint = if (quiet && liquidZones) quietFill else if (quiet) quietZone else if (dark) scheme.surfaceContainerLow.copy(alpha = 0.34f) else Color.White.copy(alpha = 0.32f),
         floatTint = if (quiet) quietFill else if (dark) scheme.surfaceContainerLow.copy(alpha = 0.34f) else Color.White.copy(alpha = 0.42f),
         // By night a deep wash of the accent, so what sits on it reads light as all the night's text.
-        // By day as clear as the floating glass (0.70 drowned the rim and the bevel: a flat disc,
-        // the send button, 2026-10-17), so a chosen or prominent pane stays polished glass.
-        accentTint = if (dark) scheme.primary.copy(alpha = 0.30f) else scheme.primaryContainer.copy(alpha = 0.42f),
-        quiet = quiet
+        // By day as clear as the floating glass (0.70 gave a flat disc, the send button, 2026-10-17),
+        // so a chosen or prominent pane stays glass.
+        accentTint = if (dark) scheme.primary.copy(alpha = 0.30f) else groundSide(scheme.primaryContainer, scheme.onPrimaryContainer, false).copy(alpha = 0.42f),
+        quiet = quiet,
+        liquidZones = liquidZones
     )
 }
 

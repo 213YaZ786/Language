@@ -1,11 +1,14 @@
 package com.yaz.language.core.update
 
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.yaz.language.R
@@ -29,13 +32,21 @@ class UpdatedReceiver : BroadcastReceiver() {
         context.getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel(CHANNEL, "Updates", NotificationManager.IMPORTANCE_HIGH))
         val version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
+        // GrapheneOS App Store's notice of an app it updated: what happened in the title ("Updated app"), the version in
+        // the text ("Updated %1$s to version %2$s"); here the app names itself, so the text is the version alone.
+        // https://github.com/GrapheneOS/AppStore/blob/main/app/src/main/res/values/strings.xml#notif_auto_update_updated_package_text
+        // not ported: notif_auto_update_updated_package_title (the title names this app, not "app")
         val note = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_language)
-            .setContentTitle("Language $version")
-            .setContentText("Updated. Tap to open.")
+            .setContentTitle("Language updated")
+            .setContentText(version)
             .setContentIntent(tap)
             .setAutoCancel(true)
             .build()
+        // The permission check before notify. areNotificationsEnabled above stays: it also covers the user blocking the app's notifications.
+        // https://raw.githubusercontent.com/android/snippets/main/compose/snippets/src/main/java/com/example/compose/snippets/notifications/NotificationsSnippets.kt#showNotification
+        // not ported: ActivityCompat#requestPermissions TODO (platform: no activity to ask from)
+        if (ActivityCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         runCatching { notifications.notify(NOTIFICATION_ID, note) }
     }
 

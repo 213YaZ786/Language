@@ -3,6 +3,7 @@ package com.yaz.language.recognition
 import android.app.Activity
 import android.content.ComponentName
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.speech.RecognitionListener
@@ -126,6 +127,8 @@ class RecognizerTestActivity : Activity() {
     // https://developer.android.com/reference/android/speech/SpeechRecognizer#RECOGNITION_PARTS)
     private fun words(bundle: Bundle?): String? {
         val text = bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.joinToString(" | ") ?: return null
+        // RecognitionPart came with Android 14
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return text
         val parts = bundle.getParcelableArrayList(SpeechRecognizer.RECOGNITION_PARTS, android.speech.RecognitionPart::class.java)
             ?: return text
         return text + " parts " + parts.joinToString(" ") { "${it.rawText}@${it.timestampMillis}" }

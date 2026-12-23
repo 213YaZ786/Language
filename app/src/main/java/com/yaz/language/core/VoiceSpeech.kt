@@ -21,7 +21,12 @@ import java.util.Locale
  * while the Network switch is on, the app's page in Android's settings for a microphone refused for good), with the
  * language of the phone in place of the keyboard's subtype. Created by Koin when a screen first asks for it.
  */
-class VoiceSpeech(context: Context, private val store: SettingsStore) {
+class VoiceSpeech(
+    context: Context,
+    private val store: SettingsStore,
+    /** Whether whisper's library is in this build; a test without it says otherwise. */
+    private val whisperLoaded: Boolean = Whisper.loaded,
+) {
 
     private val app = context.applicationContext
 
@@ -54,17 +59,21 @@ class VoiceSpeech(context: Context, private val store: SettingsStore) {
     }
 
     /**
-     * The engine a dictation runs on now, or null when none is ready (the screen then leads to the settings).
+     * The engine a dictation in [language] runs on now, or null when none is ready (the screen then leads to the
+     * settings). [stream]: the sound is handed in by an app, which the phone's recognizer is not given.
      * Ported from our Keyboard app's DictationController.start
      * (app/src/main/java/helium314/keyboard/latin/dictation/DictationController.kt, a fork of https://github.com/HeliBorg/HeliBoard)
      * (the phone's recognizer is asked about the language when that is not known yet; the phone's own when chosen
      * or when nothing else is chosen nor fetched; whisper when its library loaded and its model is on the phone).
+     * The phone's recognizer was asked about the phone's language only: for another one, whisper comes first.
      */
-    suspend fun engine(): Dictation.Engine? {
+    suspend fun engine(language: Locale = language(), stream: Boolean = false): Dictation.Engine? {
         if (!model.system.value || languageChanged()) model.recheck().join()
+        val system = model.usesSystem && !stream
         return when {
-            model.usesSystem -> Dictation.Engine.SYSTEM
-            Whisper.loaded && model.state.value == SpeechModel.State.Ready && model.file.exists() -> Dictation.Engine.WHISPER
+            system && language.language == language().language -> Dictation.Engine.SYSTEM
+            whisperLoaded && model.state.value == SpeechModel.State.Ready && model.file.exists() -> Dictation.Engine.WHISPER
+            system -> Dictation.Engine.SYSTEM
             else -> null
         }
     }

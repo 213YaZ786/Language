@@ -13,9 +13,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.yaz.language.navigation.ReadableScroll
+import com.yaz.language.ui.checkScreen
 import com.yaz.language.ui.glass.LocalGlass
 import com.yaz.language.ui.glass.glassGround
 import com.yaz.language.ui.glass.rememberGlassLook
@@ -53,37 +56,52 @@ abstract class ScreenshotBase {
     )
 
     // As captureForDevice: the qualifiers first, then the content set on the activity again; [interact] taps what the
-    // picture should show opened, once the screen has settled.
-    protected fun capture(name: String, interact: () -> Unit = {}, body: @Composable () -> Unit) {
-        devices.forEach { (device, qualifiers) ->
-            RuntimeEnvironment.setQualifiers(qualifiers)
+    // picture should show opened, once the screen has settled. [screens] are the windows drawn (the edge ones: narrow,
+    // right to left), [frame] what the app draws around [body]; every picture then goes through the common checks
+    // (checkScreen, ui/ScreenChecks.kt). [window] takes every window, a dialog's too, with Roborazzi's
+    // captureScreenRoboImage.
+    @OptIn(ExperimentalRoborazziApi::class)
+    protected fun capture(
+        name: String,
+        interact: () -> Unit = {},
+        window: Boolean = false,
+        screens: List<Pair<String, String>> = devices,
+        frame: @Composable (content: @Composable () -> Unit) -> Unit = { content -> Screen(content) },
+        body: @Composable () -> Unit
+    ) {
+        screens.forEach { (device, qualifiers) ->
             listOf(false, true).forEach { night ->
+                RuntimeEnvironment.setQualifiers(qualifiers)
+                // The system's night too: the voice keyboard reads it itself.
+                RuntimeEnvironment.setQualifiers(if (night) "+night" else "+notnight")
                 // The activity keeps the saved state of the screen drawn before (a section opened, a scroll): a key per
                 // picture gives each its own, so a tap in one does not decide the next.
                 val picture = pictures++
                 compose.activity.setContent {
                     CompositionLocalProvider(LocalInspectionMode provides true) {
-                        AppTheme(darkTheme = night, dynamicColor = false) {
-                            // The app's own look, quiet glass, as ui/theme/AppSurface.kt sets it.
-                            val look = rememberGlassLook(MaterialTheme.colorScheme, true, quiet = true)
-                            CompositionLocalProvider(LocalGlass provides look, LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
-                                key(picture) {
-                                    Box(Modifier.fillMaxSize().glassGround(look, MaterialTheme.colorScheme.background)) {
-                                        // As LanguageApp wraps every route: the readable column on a wide window.
-                                        ReadableScroll { body() }
-                                    }
-                                }
-                            }
-                        }
+                        AppTheme(darkTheme = night) { key(picture) { frame(body) } }
                     }
                 }
                 compose.waitForIdle()
                 interact()
-                compose.onRoot().captureRoboImage(
-                    "src/test/screenshots/${name}_${device}_${if (night) "dark" else "light"}.png",
-                    roborazziOptions = options
-                )
+                val path = "src/test/screenshots/${name}_${device}_${if (night) "dark" else "light"}.png"
+                if (window) captureScreenRoboImage(path, roborazziOptions = options)
+                else compose.onRoot().captureRoboImage(path, roborazziOptions = options)
+                checkScreen(path)
             }
         }
     }
+
+    // The app's own look, quiet glass and its ground, as ui/theme/AppSurface.kt sets it.
+    @Composable
+    protected fun Ground(content: @Composable () -> Unit) {
+        val look = rememberGlassLook(MaterialTheme.colorScheme, true, quiet = true)
+        CompositionLocalProvider(LocalGlass provides look, LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+            Box(Modifier.fillMaxSize().glassGround(look, MaterialTheme.colorScheme.background)) { content() }
+        }
+    }
+
+    // As LanguageApp wraps every route: the ground, and the readable column on a wide window.
+    @Composable
+    private fun Screen(content: @Composable () -> Unit) = Ground { ReadableScroll { content() } }
 }

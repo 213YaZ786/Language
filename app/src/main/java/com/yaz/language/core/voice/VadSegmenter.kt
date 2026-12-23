@@ -53,6 +53,12 @@ class VadSegmenter(private val params: Params = Params()) {
         /** Speech just began. */
         data object Speech : Event
         /**
+         * The utterance just ended (quiet for [Params.phraseSilenceMs], or the caller's flush), also when too short to
+         * be a phrase: the "end" of Transcribro's detector, beside its "start"
+         * https://raw.githubusercontent.com/soupslurpr/Transcribro/main/app/src/main/kotlin/dev/soupslurpr/transcribro/recognitionservice/MainRecognitionService.kt#onStartListening
+         */
+        data object End : Event
+        /**
          * A phrase to write out; [endsUtterance] false when it was cut at the longest length and the speech goes on.
          * [startSample]: where [pcm] begins in the whole sound fed (every sample counted, the lead-in kept included),
          * so the times of a word inside it can be told from the start, as stream.cpp keeps the time of each step
@@ -112,6 +118,7 @@ class VadSegmenter(private val params: Params = Params()) {
                 if (quietMs >= params.phraseSilenceMs) {
                     phrase(events, endsUtterance = true)
                     speaking = false
+                    events += Event.End
                 } else if (length * 1000L >= params.maxPhraseMs.toLong() * params.sampleRate) {
                     phrase(events, endsUtterance = false)
                 }
@@ -122,8 +129,11 @@ class VadSegmenter(private val params: Params = Params()) {
 
     /** The speech still held when the user ends the dictation, if it was long enough to be a phrase. */
     fun flush(): List<Event> {
-        val events = ArrayList<Event>(1)
-        if (speaking) phrase(events, endsUtterance = true)
+        val events = ArrayList<Event>(2)
+        if (speaking) {
+            phrase(events, endsUtterance = true)
+            events += Event.End
+        }
         speaking = false
         return events
     }

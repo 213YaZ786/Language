@@ -11,6 +11,7 @@ import com.yaz.language.translate.Language
 import com.yaz.language.translate.LanguageStateManager
 import com.yaz.language.translate.TranslationCoordinator
 import com.yaz.language.translate.TranslationResult
+import com.yaz.language.translate.aidl.TranslateGuards
 import com.yaz.language.translate.languageNameComparator
 import com.yaz.language.translate.localizedName
 import java.util.Locale
@@ -172,8 +173,7 @@ class TranslateViewModel(
         val settings = store.current
         val source = settings.sourceLanguage.takeIf { it.isNotEmpty() }?.let(catalog::languageByCode)
         val target = settings.targetLanguage.takeIf { it.isNotEmpty() }?.let(catalog::languageByCode)
-            ?: catalog.languageByCode(Locale.getDefault().language)
-            ?: catalog.languageByCode("en")
+            ?: defaultTarget(Locale.getDefault(), catalog::languageByCode)
         return Core(source = source?.takeIf { it != target }, target = target)
     }
 
@@ -203,7 +203,12 @@ class TranslateViewModel(
         val c = core.value
         val previous = c.source ?: c.detection?.language
         val target = if (language != null && language == c.target && previous != null && previous != language) previous else c.target
-        change(language, target)
+        // Detect with nothing detected left nothing to carry over: the pick must still not be its own target. The
+        // targets the source reaches on the phone, else the whole catalogue's (the pickers offer it all)
+        val catalog = states.catalog.value
+        val reached = language?.let { from -> states.languageState.value.targetLanguages().filter { states.canTranslate(from, it) } }.orEmpty()
+        val preferred = listOf(TranslateGuards.codeOf(Locale.getDefault()), "en")
+        change(language, normalized(language, target, reached.filter { it != language }.ifEmpty { catalog.languageList }, preferred))
     }
 
     fun pickTarget(language: Language) {

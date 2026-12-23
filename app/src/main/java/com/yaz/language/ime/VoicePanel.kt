@@ -3,7 +3,6 @@ package com.yaz.language.ime
 import android.view.ViewConfiguration
 import android.view.inputmethod.EditorInfo
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -26,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -47,12 +47,14 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.yaz.language.feature.home.MicButton
+import com.yaz.language.feature.thumbArrangement
 import com.yaz.language.feature.home.Phase
 import com.yaz.language.recognize.Problem
 import com.yaz.language.ui.component.BoldButton
 import com.yaz.language.ui.component.BoldIconButton
+import com.yaz.language.ui.component.PageGutter
 import com.yaz.language.ui.component.rememberHaptics
 import com.yaz.language.ui.glass.LocalGlass
 import com.yaz.language.ui.glass.glassGround
@@ -106,7 +108,7 @@ fun VoicePanel(state: ImeState, keys: PanelKeys) {
                         .widthIn(max = 560.dp)
                         .fillMaxWidth()
                         .heightIn(min = 220.dp, max = most)
-                        .padding(horizontal = 12.dp, vertical = 12.dp)
+                        .padding(horizontal = PageGutter, vertical = 12.dp)
                 ) {
                     if (state.password) PasswordPanel(keys) else Keys(state, keys)
                 }
@@ -152,10 +154,10 @@ private fun Keys(state: ImeState, keys: PanelKeys) {
 
     // Loudness 0 to 1 (Heard.loudness) swells the mic from 1.0 to 1.15, as the try zone's.
     val target = if (listening) 1f + 0.15f * heard.loudness else 1f
-    val swell by animateFloatAsState(target, spring(dampingRatio = 0.6f, stiffness = 400f), label = "swell")
+    val swell by animateFloatAsState(target, MaterialTheme.motionScheme.fastSpatialSpec(), label = "swell")
 
     Column(Modifier.fillMaxWidth().heightIn(min = 196.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.SpaceBetween) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = thumbArrangement(), verticalAlignment = Alignment.CenterVertically) {
             Key(AppIcons.Settings, "Settings") { haptics.tick(); keys.onSettings() }
             Spacer(Modifier.size(8.dp))
             Key(AppIcons.Keyboard, "Previous keyboard") { haptics.tick(); keys.onKeyboard() }
@@ -167,10 +169,10 @@ private fun Keys(state: ImeState, keys: PanelKeys) {
                         Phase.LISTENING -> "Listening…"
                         Phase.STOPPING -> "Writing out…"
                         Phase.STARTING -> "Starting…"
-                        Phase.IDLE -> "Tap the mic"
+                        Phase.IDLE -> "Ready"
                     },
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     // Wraps between words on as many lines as it needs, never cut.
                     textAlign = TextAlign.Center,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
@@ -183,25 +185,26 @@ private fun Keys(state: ImeState, keys: PanelKeys) {
 
         val problem = state.problem
         if (problem != null && heard.phase == Phase.IDLE) {
-            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+            // 16 dp clear of the mic under it: no weight, which would hold the button to what 220 dp leaves
+            Box(Modifier.fillMaxWidth().padding(bottom = 16.dp), contentAlignment = Alignment.Center) {
                 BoldButton(onClick = { haptics.tick(); keys.onProblem() }) {
                     Text(if (problem == Problem.MICROPHONE) "Allow the microphone" else "Choose an engine", textAlign = TextAlign.Center)
                 }
             }
         }
 
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = thumbArrangement(Arrangement.SpaceEvenly), verticalAlignment = Alignment.CenterVertically) {
             RepeatKey(AppIcons.Undo, "Undo") { keys.onUndo() }
             RepeatKey(AppIcons.Redo, "Redo") { keys.onRedo() }
-            Box(Modifier.size(84.dp), contentAlignment = Alignment.Center) {
-                BoldIconButton(
+            Box(Modifier.size(IconButtonDefaults.largeContainerSize()), contentAlignment = Alignment.Center) {
+                MicButton(
                     onClick = { haptics.tick(); keys.onMic() },
-                    modifier = Modifier.size(72.dp).graphicsLayer { scaleX = swell; scaleY = swell }
+                    modifier = Modifier.size(IconButtonDefaults.largeContainerSize()).graphicsLayer { scaleX = swell; scaleY = swell }
                 ) {
                     Icon(
                         if (listening) AppIcons.Stop else AppIcons.Mic,
                         contentDescription = if (listening) "Stop listening" else "Start listening",
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(IconButtonDefaults.largeIconSize)
                     )
                 }
             }

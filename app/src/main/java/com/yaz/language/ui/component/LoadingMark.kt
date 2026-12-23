@@ -22,7 +22,6 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -37,8 +36,8 @@ import kotlin.math.sin
  * disc). Ported from Dialer's LoadingMark
  * https://github.com/213YaZ786/Dialer/blob/main/app/src/main/java/com/yaz/dialer/ui/component/LoadingMark.kt
  * and Modules' icons/README.md "Raster recipe": the grey body multiplied by the launcher's disc tone with
- * ColorFilter.tint(..., BlendMode.Modulate) (by night the theme's inversePrimary, primary being pale then), its white
- * rim light over it, the sign on top. At rest the three layers are the icon.
+ * ColorFilter.tint(..., BlendMode.Modulate) with the theme's primary (by night its inversePrimary), its white rim
+ * light over it, the sign on top. At rest the three layers are the icon, in the phone's colours.
  *
  * While [running] the disc breathes and the sign rocks a little, as Dialer's disc and handset do. A [progress]
  * between 0 and 1 (a download) shows the mark filling from the left, the rest faint (this app's own meaning of
@@ -54,10 +53,10 @@ fun LoadingMark(
     val body = ImageBitmap.imageResource(R.drawable.language_mark_body)
     val shine = ImageBitmap.imageResource(R.drawable.language_mark_shine)
     val sign = ImageBitmap.imageResource(R.drawable.language_mark_sign)
-    // The launcher icon's own tone (ic_launcher_disc) by day, inversePrimary by night.
+    // The theme's tones, no tint of our own: primary by day, inversePrimary by night (primary is pale then and the
+    // ivory sign would not read on it).
     val scheme = MaterialTheme.colorScheme
-    val disc = colorResource(R.color.ic_launcher_disc)
-    val tone = if (scheme.background.luminance() < 0.5f) scheme.inversePrimary else disc
+    val tone = if (scheme.background.luminance() < 0.5f) scheme.inversePrimary else scheme.primary
     val tint = remember(tone) { ColorFilter.tint(tone, BlendMode.Modulate) }
 
     val transition = rememberInfiniteTransition(label = "translating")

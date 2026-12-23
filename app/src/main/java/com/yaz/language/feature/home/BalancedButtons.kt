@@ -21,6 +21,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yaz.language.feature.thumbArrangement
+import com.yaz.language.ui.component.ReadableMinSize
 
 /**
  * One button of [BalancedButtons]: its label, measured, and how to draw it with the modifier the row gives. [extra] is
@@ -60,7 +62,7 @@ internal fun BalancedButtons(buttons: List<ButtonSpec>, modifier: Modifier = Mod
         CompositionLocalProvider(LocalGroupFontSize provides labelSize) {
             FlowRow(
                 Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(gap),
+                horizontalArrangement = thumbArrangement(Arrangement.spacedBy(gap)),
                 verticalArrangement = Arrangement.spacedBy(gap),
                 maxItemsInEachRow = perRow
             ) {
@@ -89,7 +91,7 @@ internal fun GroupLabel(text: String) {
  * SMS's rememberGroupLabelSize does (https://github.com/213YaZ786/SMS, ui/component/GroupLabelSize.kt).
  */
 @Composable
-private fun rememberGroupFontSize(labels: List<String>, style: TextStyle, textWidth: Dp, min: TextUnit = 9.sp): TextUnit {
+private fun rememberGroupFontSize(labels: List<String>, style: TextStyle, textWidth: Dp, min: TextUnit = ReadableMinSize): TextUnit {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     return remember(labels, style, textWidth, min, density) {

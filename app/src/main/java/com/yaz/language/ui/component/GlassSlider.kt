@@ -138,13 +138,16 @@ fun GlassSlider(
 ) {
     val look = LocalGlass.current
     if (look == null) {
+        // The value overload, deprecated in Material 3 1.5, as its own body: a remembered SliderState fed the value.
+        // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Slider.kt#L203-L236
+        // not ported: its colors, interactionSource, thumb and track arguments (Material's defaults, the same as theirs)
+        val state = remember(steps, valueRange) { androidx.compose.material3.SliderState(value, steps, valueRange) }
+        state.value = value
         Slider(
-            value = value,
+            state = state,
             onValueChange = onValueChange,
             modifier = modifier,
             enabled = enabled,
-            valueRange = valueRange,
-            steps = steps,
             onValueChangeFinished = onValueChangeFinished
         )
         return
@@ -327,7 +330,12 @@ private fun GlassSliderBody(
                 if (steps > 0) {
                     val dark = look.dark
                     val scheme = MaterialTheme.colorScheme
-                    val activeTick = if (dark) scheme.onSurface else scheme.onPrimaryContainer
+                    // Read against the active track really under it, the zone's glass washed with the accent at 0.85
+                    // (TrackSegment), else its own on colour (readableOver, point 169).
+                    val activeTick = readableOver(
+                        washedGround(look.ground, look.zoneTint, accent.copy(alpha = 0.85f)),
+                        if (dark) scheme.onSurface else scheme.onPrimaryContainer, scheme.onPrimary, SIGN_CONTRAST
+                    )
                     Box(
                         Modifier
                             .matchParentSize()

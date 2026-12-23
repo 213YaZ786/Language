@@ -8,6 +8,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.yaz.language.core.common.AdvancedProtection
+import com.yaz.language.core.common.setSecureScreen
 import com.yaz.language.navigation.LanguageApp
 import com.yaz.language.navigation.ModelsRequest
 import com.yaz.language.translate.LanguageStateManager
@@ -31,13 +33,21 @@ class MainActivity : ComponentActivity() {
     private val states: LanguageStateManager by inject()
     private var request by mutableStateOf<ModelsRequest?>(null)
     private var requests = 0L
+    /** The text for Home's field, until Home has taken it. */
+    private var shared by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // Out of screenshots under Android's Advanced Protection alone (core/common/AdvancedProtection)
+        window.setSecureScreen(AdvancedProtection.isOn(this))
         // Only a fresh launch: a recreated activity (saved state) or one reopened from recents has been through this.
         if (savedInstanceState == null) request = modelsRequest(intent)
-        setContent { AppSurface { LanguageApp(request = request, onHandled = { request = null }) } }
+        setContent {
+            AppSurface {
+                LanguageApp(request = request, onHandled = { request = null }, shared = shared, onShared = { shared = null })
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -47,13 +57,17 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * The request an intent carries, or null. The extras are removed once read, so the intent Android keeps for this
-     * task (a rotation, recents) cannot ask again; a launch from recents is ignored. The language is accepted only
-     * when the catalogue has it, anything else opens Models plainly (the intent comes from outside: this activity is
-     * exported).
+     * The request an intent carries, or null; the text the panel's "Open in Language" hands over goes to [shared]. The
+     * extras are removed once read, so the intent Android keeps for this task (a rotation, recents) cannot ask again; a
+     * launch from recents is ignored. The language is accepted only when the catalogue has it, anything else opens
+     * Models plainly; a text that is blank or not text is nothing, and is cut one past the cap so Home says it was cut
+     * (the intent comes from outside: this activity is exported).
      */
     private fun modelsRequest(intent: Intent): ModelsRequest? {
         val fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        val text = runCatching { intent.getCharSequenceExtra(TranslateGuards.EXTRA_HOME_TEXT)?.take(TranslateGuards.MAX_CHARS + 1)?.toString() }.getOrNull()
+        intent.removeExtra(TranslateGuards.EXTRA_HOME_TEXT)
+        if (!fromHistory && !text.isNullOrBlank()) shared = text
         val open = runCatching { intent.getBooleanExtra(TranslateGuards.EXTRA_OPEN_MODELS, false) }.getOrDefault(false)
         val code = runCatching { intent.getStringExtra(TranslateGuards.EXTRA_MODELS_LANGUAGE) }.getOrNull()
         intent.removeExtra(TranslateGuards.EXTRA_OPEN_MODELS)

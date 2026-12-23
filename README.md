@@ -4,13 +4,22 @@ Speech recognition and translation for Android, on the phone. No account, no tra
 
 - Writes what you say with the phone's own recognizer when it has your
   language, else with Whisper (Base or Small), fetched once when you ask.
+- Translates text between 58 languages, on the phone, each language fetched
+  when you ask.
 - Try it in the app: words appear as you speak; Copy, Share, Clear.
 - Set it as the phone's voice input in Android's settings.
 - Nothing runs in the background. The microphone is open only while you
   listen.
 
-The connections: the speech model (voiceinput.futo.org), once, only when you ask,
-and a check for a new version on GitHub. Each can be turned off in Settings.
+The connections: the speech model (voiceinput.futo.org), once, only when you ask;
+the translation languages (firefox-settings-attachments.cdn.mozilla.net), only when
+you ask; and a check for a new version on GitHub. Each can be turned off in Settings.
+
+Permissions: the microphone, while you dictate; the network and its state, to say
+when a download goes over mobile data; installing its own updates, and a notification
+for them, only if you turn that on; hiding other apps' floating windows over the
+dictation panel; reading whether Android's Advanced Protection is on, to block
+screenshots then.
 
 ## Credits
 

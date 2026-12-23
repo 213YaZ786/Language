@@ -16,14 +16,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import com.yaz.language.feature.home.BalancedButtons
 import com.yaz.language.feature.home.GroupLabel
 import com.yaz.language.feature.home.ButtonSpec
@@ -38,14 +39,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import com.yaz.language.MainActivity
+import com.yaz.language.core.common.AdvancedProtection
+import com.yaz.language.core.common.setSecureScreen
 import com.yaz.language.ui.component.BoldButton
-import com.yaz.language.ui.component.FloatingAction
 import com.yaz.language.ui.component.FloatingFrame
 import com.yaz.language.ui.component.FloatingTop
 import com.yaz.language.ui.component.LoadingMark
-import com.yaz.language.ui.component.ZoneSurface
+import com.yaz.language.ui.component.PageGutter
 import com.yaz.language.ui.component.rememberHaptics
-import com.yaz.language.ui.icon.AppIcons
+import com.yaz.language.ui.component.softBottomEdge
+import com.yaz.language.ui.component.softTopEdge
 import com.yaz.language.ui.theme.AppSurface
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
@@ -63,13 +66,15 @@ class TranscribeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.takeIf { foreign(it) }
+        // Out of screenshots under Android's Advanced Protection alone (core/common/AdvancedProtection)
+        window.setSecureScreen(AdvancedProtection.isOn(this))
+        val uri =IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.takeIf { foreign(it) }
         if (uri == null) {
             finish()
             return
         }
         model.start(uri)
-        setContent { AppSurface { TranscriptScreen(model, onClose = ::finish, onEngine = ::openVoice) } }
+        setContent { AppSurface { TranscriptScreen(model, onEngine = ::openVoice) } }
     }
 
     /** Another app's content:// only (the content resolver risks page above). */
@@ -82,9 +87,12 @@ class TranscribeActivity : ComponentActivity() {
     }
 }
 
-/** The words as they come, then Copy and Share; the reason when there are none. */
+/**
+ * The words as they come, then Copy and Share; the reason when there are none. The words take the height and scroll;
+ * the progress and the buttons stay under them, so nothing pushes the words as they come. Android's Back closes it.
+ */
 @Composable
-private fun TranscriptScreen(model: TranscribeViewModel, onClose: () -> Unit, onEngine: () -> Unit) {
+internal fun TranscriptScreen(model: TranscribeViewModel, onEngine: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val haptics = rememberHaptics()
     val transcript by model.transcript.collectAsState()
@@ -103,42 +111,53 @@ private fun TranscriptScreen(model: TranscribeViewModel, onClose: () -> Unit, on
         if (working) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
-    val pageScroll = rememberScrollState()
+    val wordsScroll = rememberScrollState()
     FloatingFrame(
         bottom = 0.dp,
-        scroll = pageScroll,
-        top = { FloatingTop("Transcript", trailing = { FloatingAction(AppIcons.Close, "Close", onClose) }) }
+        scroll = wordsScroll,
+        top = { FloatingTop("Transcript") }
     ) { padding ->
         Column(
-            Modifier.fillMaxSize().verticalScroll(pageScroll).padding(padding).padding(16.dp),
+            Modifier.fillMaxSize().padding(padding).navigationBarsPadding().padding(PageGutter),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            ZoneSurface(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth().widthIn(max = 720.dp)) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (working) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            LoadingMark(Modifier, 28.dp, true, transcript.progress)
-                            Text(
-                                progressLabel(transcript),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+            // The words on the page itself, at a reading width, fading where the scroll cuts them (ChoiceDialog's list)
+            Column(
+                Modifier
+                    .weight(1f)
+                    .widthIn(max = 600.dp)
+                    .fillMaxWidth()
+                    .softTopEdge({ 0.dp }, { if (wordsScroll.canScrollBackward) 1f else 0f })
+                    .softBottomEdge({ 0.dp }, { if (wordsScroll.canScrollForward) 1f else 0f })
+                    .verticalScroll(wordsScroll),
+                // A state with no words is said in the middle of the page
+                verticalArrangement = Arrangement.spacedBy(12.dp, if (transcript.text.isEmpty()) Alignment.CenterVertically else Alignment.Top),
+            ) {
+                if (transcript.step == Transcript.Step.CANCELLED) {
+                    Text("Cancelled", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                }
+                val reason = when (transcript.step) {
+                    Transcript.Step.NO_ENGINE -> "Whisper model needed"
+                    Transcript.Step.UNREADABLE -> "This sound cannot be read"
+                    Transcript.Step.NOTHING -> "No words in this sound"
+                    else -> null
+                }
+                if (reason != null) Text(reason, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                if (transcript.text.isNotEmpty()) {
+                    SelectionContainer {
+                        Text(transcript.text, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content), color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxWidth())
                     }
-                    if (transcript.step == Transcript.Step.CANCELLED) {
-                        Text("Cancelled", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    val reason = when (transcript.step) {
-                        Transcript.Step.NO_ENGINE -> "Language needs its Whisper model to write out a sound"
-                        Transcript.Step.UNREADABLE -> "This sound cannot be read"
-                        Transcript.Step.NOTHING -> "No words in this sound"
-                        else -> null
-                    }
-                    if (reason != null) Text(reason, color = MaterialTheme.colorScheme.error)
-                    if (transcript.text.isNotEmpty()) {
-                        SelectionContainer { Text(transcript.text, style = MaterialTheme.typography.bodyLarge) }
-                    }
+                }
+            }
+            if (working) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    LoadingMark(Modifier, 28.dp, true, transcript.progress)
+                    Text(
+                        progressLabel(transcript),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
             // The buttons in measured, balanced rows (HomeScreen's BalancedButtons), their labels wrapping between words.

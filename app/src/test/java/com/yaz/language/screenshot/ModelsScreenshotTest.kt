@@ -1,6 +1,9 @@
 package com.yaz.language.screenshot
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.yaz.language.core.voice.SpeechModel
 import com.yaz.language.feature.models.LanguageRow
@@ -52,6 +55,12 @@ class ModelsScreenshotTest : ScreenshotBase() {
         phoneRecognizer = false, usesSystem = false, pin = SpeechModel.BASE, state = SpeechModel.State.Fetching(0.42f), metered = false
     )
 
+    // The speech model's fetch failed.
+    private val failed = SpeechUi(
+        micGranted = true, micRefusedForGood = false, voiceInput = false, voiceKeyboard = true,
+        phoneRecognizer = false, usesSystem = false, pin = SpeechModel.BASE, state = SpeechModel.State.Failed, metered = false
+    )
+
     // Arabic downloading, at 60 %.
     private val rowsGetting = rows.map {
         if (it.language.code == "ar") it.copy(status = DownloadStatus.Running(done = 60L, total = 100L)) else it
@@ -70,6 +79,19 @@ class ModelsScreenshotTest : ScreenshotBase() {
 
     @Test
     fun networkOff() = capture("models_network_off") { Models(todo, networkAllowed = false) }
+
+    // With the Network switch off, a failed fetch offers Settings, never a Retry that could do nothing: the case above
+    // with a failed fetch (https://github.com/213YaZ786/Language/blob/main/app/src/test/java/com/yaz/language/screenshot/ModelsScreenshotTest.kt#ModelsScreenshotTest)
+    @Test
+    fun networkOffNeverOffersRetry() = capture(
+        "models_network_off_failed",
+        screens = listOf("phone" to "w411dp-h914dp-420dpi"),
+        interact = {
+            compose.onNodeWithText("Retry").assertDoesNotExist()
+            // The speech row and the two languages not on the phone
+            compose.onAllNodesWithText("Settings").assertCountEquals(3)
+        }
+    ) { Models(failed, networkAllowed = false) }
 
     // A running download, taken from this test's own cases above (https://github.com/213YaZ786/Language/blob/main/app/src/test/java/com/yaz/language/screenshot/ModelsScreenshotTest.kt#ModelsScreenshotTest)
     @Test

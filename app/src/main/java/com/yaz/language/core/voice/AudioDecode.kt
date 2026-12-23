@@ -210,7 +210,10 @@ object AudioDecode {
         private var position = 0.0
         private var last = 0f
         fun push(samples: ShortArray, channels: Int, rate: Int, out: FloatCollector) {
-            val ch = channels.coerceAtLeast(1)
+            // The rate and the channels are the file's own words, the file from anywhere: outside these the sound is
+            // not read (DecodedSource.read answers it as the codec failing, decode throws)
+            require(rate in 8_000..192_000 && channels in 1..8) { "$rate Hz, $channels channels" }
+            val ch = channels
             val frames = samples.size / ch
             if (frames == 0) return
             val mono = FloatArray(frames) { f -> var sum = 0f; for (c in 0 until ch) sum += samples[f * ch + c]; sum / ch / 32768f }

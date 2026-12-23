@@ -32,11 +32,9 @@ import com.yaz.language.core.update.UpdateMode
 import com.yaz.language.core.update.Updates
 import com.yaz.language.data.settings.Settings
 import com.yaz.language.data.settings.SettingsStore
-import com.yaz.language.feature.welcome.rememberSetupTiles
 import com.yaz.language.navigation.LocalReadableInset
 import com.yaz.language.navigation.WidthClass
 import com.yaz.language.ui.component.ChoiceDialog
-import com.yaz.language.ui.component.FloatingAction
 import com.yaz.language.ui.component.FloatingFrame
 import com.yaz.language.ui.component.FloatingTop
 import com.yaz.language.ui.component.LargeTitle
@@ -48,16 +46,14 @@ import com.yaz.language.ui.component.SettingsSection
 import com.yaz.language.ui.component.SettingsSectionTitle
 import com.yaz.language.ui.component.SettingsSwitchTile
 import com.yaz.language.ui.component.SettingsTile
-import com.yaz.language.ui.component.SettingsTileDialogs
 import com.yaz.language.ui.component.SettingsTileGrid
-import com.yaz.language.ui.component.leftText
 import com.yaz.language.ui.icon.AppIcons
 import org.koin.compose.koinInject
 
 /**
  * Settings as tiles, laid out as SMS's SettingsScreen (our own app, the model of every YAZ app: SettingsSection,
  * SettingsSwitchTile and SettingsActionTile in Modules' SettingsTiles, the sections folded one under another on a
- * phone and a list with the chosen section's page on a wide window, a long press explaining a tile)
+ * phone and a list with the chosen section's page on a wide window)
  * https://github.com/213YaZ786/SMS/blob/main/app/src/main/java/com/yaz/sms/feature/settings/SettingsScreen.kt
  * The tiles are Android Quick Settings' (AOSP SystemUI QSTileViewImpl). The settings are the ones this screen has always
  * had: Models, the Network switch, the voice keyboard options (Transcribro's, named as in its SettingsStartScreen
@@ -65,18 +61,14 @@ import org.koin.compose.koinInject
  * updates, the guide, the version and the credits.
  */
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onGuide: () -> Unit, onModels: () -> Unit) {
+fun SettingsScreen(onGuide: () -> Unit, onModels: () -> Unit) {
     val store: SettingsStore = koinInject()
     val settings by store.settings.collectAsState()
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
-    // The guide's tile says how many steps are left, read from the system as the guide reads them.
-    val setup = rememberSetupTiles(onLanguages = onModels)
     SettingsContent(
         settings = settings,
         version = BuildConfig.VERSION_NAME,
-        guideValue = setup.leftText(),
-        onBack = onBack,
         onGuide = onGuide,
         onModels = onModels,
         onChange = { change -> store.update(change) },
@@ -92,27 +84,24 @@ fun SettingsScreen(onBack: () -> Unit, onGuide: () -> Unit, onModels: () -> Unit
 /** The groups of settings (SMS's SECTIONS): ids are what the screen keeps across a turn; the names come from strings.xml. */
 private val DOWNLOADS = SettingsSection("downloads", "", AppIcons.Download)
 private val KEYBOARD = SettingsSection("keyboard", "", AppIcons.Keyboard)
+private val APPEARANCE = SettingsSection("appearance", "", AppIcons.Palette)
 private val ABOUT = SettingsSection("about", "", AppIcons.Info)
 
 /**
- * The screen with its data given, so a test draws it with fixed settings. Its own state is the open dialog, the tile
- * explained and the section open (SMS's SettingsScreen keeps the same).
+ * The screen with its data given, so a test draws it with fixed settings. Its own state is the open dialog and the
+ * section open (SMS's SettingsScreen keeps the same).
  */
 @Composable
 internal fun SettingsContent(
     settings: Settings,
     version: String,
-    onBack: () -> Unit,
     onGuide: () -> Unit,
     onModels: () -> Unit,
     onChange: ((Settings) -> Settings) -> Unit,
     onUpdates: (UpdateMode) -> Unit,
-    onOpen: (String) -> Unit,
-    guideValue: String = ""
+    onOpen: (String) -> Unit
 ) {
     var updatesOpen by rememberSaveable { mutableStateOf(false) }
-    // The tile whose long press is open (its id), "" when none.
-    var tileId by rememberSaveable { mutableStateOf("") }
     var sectionId by rememberSaveable { mutableStateOf(DOWNLOADS.id) }
     // On a phone every section starts folded; the one open stays open across a turn of the screen.
     var openId by rememberSaveable { mutableStateOf("") }
@@ -123,6 +112,7 @@ internal fun SettingsContent(
     val sections = listOf(
         SettingsSection(DOWNLOADS.id, stringResource(R.string.section_downloads), DOWNLOADS.icon),
         SettingsSection(KEYBOARD.id, stringResource(R.string.section_voice_keyboard), KEYBOARD.icon),
+        SettingsSection(APPEARANCE.id, stringResource(R.string.section_appearance), APPEARANCE.icon),
         SettingsSection(ABOUT.id, stringResource(R.string.section_about), ABOUT.icon)
     )
     val named = sections.first { it.id == sectionId }
@@ -156,6 +146,13 @@ internal fun SettingsContent(
                 icon = AppIcons.Keyboard, summary = stringResource(R.string.ime_switch_back_summary),
                 checked = settings.imeSwitchBack, onChange = { on -> onChange { it.copy(imeSwitchBack = on) } }
             )
+        ),
+        APPEARANCE.id to listOf(
+            SettingsSwitchTile(
+                id = "lefthanded", name = stringResource(R.string.left_handed), title = stringResource(R.string.left_handed),
+                icon = AppIcons.SwipeLeft, summary = "",
+                checked = settings.leftHanded, onChange = { on -> onChange { it.copy(leftHanded = on) } }
+            )
         )
     )
 
@@ -177,7 +174,7 @@ internal fun SettingsContent(
             // The same first tile in every app, as Dialer's "Guide" tile (YAZ/Dialer feature/settings/SettingsScreen.kt) and SMS's.
             SettingsActionTile(
                 id = "guide", name = stringResource(R.string.guide), title = stringResource(R.string.guide), icon = AppIcons.Play,
-                value = guideValue.ifEmpty { stringResource(R.string.guide_value) }, summary = stringResource(R.string.guide_summary), onClick = onGuide
+                value = stringResource(R.string.guide_value), summary = stringResource(R.string.guide_summary), onClick = onGuide
             ),
             SettingsActionTile(
                 id = "updates", name = stringResource(R.string.updates), title = stringResource(R.string.updates), icon = AppIcons.Update,
@@ -205,11 +202,10 @@ internal fun SettingsContent(
     val page: @Composable ColumnScope.(SettingsSection) -> Unit = { which ->
         SettingsSectionTitle(which.title)
         val list = tilesOf(which)
-        if (list.isNotEmpty()) SettingsTileGrid(list) { tileId = it.id }
+        if (list.isNotEmpty()) SettingsTileGrid(list)
     }
 
     val title = stringResource(R.string.settings)
-    val back = stringResource(R.string.back)
     // The window decides: a list and a page side by side from Medium up, as a phone held upright keeps one page.
     // The panes take the whole width, so the readable inset is dropped.
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -218,7 +214,7 @@ internal fun SettingsContent(
             FloatingFrame(
                 bottom = 0.dp,
                 scroll = if (wide) detailScroll else compactScroll,
-                top = { FloatingTop(title, leading = { FloatingAction(AppIcons.ArrowBack, back, onBack) }) },
+                top = { FloatingTop(title) },
                 largeTitle = LargeTitle(title)
             ) { padding ->
                 if (wide) {
@@ -243,7 +239,7 @@ internal fun SettingsContent(
                         Spacer(Modifier.height(24.dp))
                         SettingsFoldedSections(sections, open = sections.firstOrNull { it.id == openId }, onOpen = { openId = it?.id.orEmpty() }) { which ->
                             val list = tilesOf(which)
-                            if (list.isNotEmpty()) SettingsTileGrid(list) { tileId = it.id }
+                            if (list.isNotEmpty()) SettingsTileGrid(list)
                         }
                         Spacer(Modifier.height(24.dp))
                         Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
@@ -251,10 +247,6 @@ internal fun SettingsContent(
                 }
             }
         }
-    }
-
-    (tiles.values.flatten() + actions.values.flatten()).firstOrNull { it.id == tileId }?.let { tile ->
-        SettingsTileDialogs(tile, onDismiss = { tileId = "" })
     }
 
     if (updatesOpen) {

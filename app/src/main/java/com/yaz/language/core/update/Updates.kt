@@ -33,8 +33,24 @@ import java.security.MessageDigest
 @Serializable
 enum class UpdateMode { OFF, NOTIFY, INSTALL }
 
-/** A release on GitHub: its version, its page, its APK and checksum file. */
-data class Release(val version: String, val page: String, val apk: String?, val sums: String?)
+// https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/content/pm/Checksum.java#Checksum
+// https://github.com/213YaZ786/Store/blob/main/app/src/main/java/com/yaz/store/data/catalog/Catalog.kt#Catalog (Store's SumsDigest)
+// The digests a release's sums file may carry, the strongest first: the sums file's name (the shared CI writes SHA512SUMS.txt
+// and SHA256SUMS.txt, GNU coreutils' sha512sum and sha256sum lines), MessageDigest's name, the digest's length in hex, and
+// Android's Checksum type of the same digest (TYPE_WHOLE_SHA512, TYPE_WHOLE_SHA256). The next one is a line on top. A release
+// is read and checked with the first one it has; its name is what is kept as the strongest seen.
+// not ported: writeToStream, readFromStream, writeToParcel, describeContents, newArray, createFromParcel, getType, getValue (parcels)
+// not ported: __metadata (Android's generated data class metadata)
+// not ported: abis, details, entryOf, errorOf, fromApk, load, loadAll, loadLive, locales, overlaid (Store's catalogue)
+// not ported: requestRepoUpdate, requestRepoUpdateRetrying, seeded, wordsOf (Store's queue and account reading)
+@Suppress("DEPRECATION") // The whole-file types are marked "not platform enforced": the check is the kit's own, before the install.
+enum class SumsDigest(val file: String, val algorithm: String, val hexLength: Int, val type: Int) {
+    SHA512("SHA512SUMS.txt", "SHA-512", 128, android.content.pm.Checksum.TYPE_WHOLE_SHA512),
+    SHA256("SHA256SUMS.txt", "SHA-256", 64, android.content.pm.Checksum.TYPE_WHOLE_SHA256)
+}
+
+/** A release on GitHub: its version, its page, its APK, its strongest sums file and that file's digest. */
+data class Release(val version: String, val page: String, val apk: String?, val sums: String?, val digest: SumsDigest? = null)
 
 /**
  * The app's own releases on GitHub. One small request when the app opens,
@@ -67,6 +83,10 @@ object Updates {
     private const val MAX_APK = 200L * 1024 * 1024
     internal const val PREFS = "updates"
     internal const val INSTALLING = "installing"
+    /** The name of the strongest SumsDigest an update of this app was checked with (no downgrade). */
+    private const val STRONGEST_SUMS = "strongest_sums"
+    /** A digest in hex (Store's CatalogRules.SUM). */
+    private val SUM = Regex("[0-9a-fA-F]+")
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -82,15 +102,53 @@ object Updates {
             val assets = (root["assets"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
             fun asset(name: String) = assets.firstOrNull { (it["name"] as? JsonPrimitive)?.content == name }
                 ?.let { (it["browser_download_url"] as? JsonPrimitive)?.content }
+            val sums = strongestSums(::asset)
             Release(
                 version = version,
                 // Only this app's own page is ever opened from here.
                 page = (root["html_url"] as? JsonPrimitive)?.content?.takeIf { it.startsWith("https://github.com/$REPO/") }
                     ?: "https://github.com/$REPO/releases/latest",
                 apk = asset("Language-$version.apk"),
-                sums = asset("SHA256SUMS.txt")
+                sums = sums?.second,
+                digest = sums?.first
             )
         }.getOrNull()
+    }
+
+    // https://github.com/213YaZ786/Store/blob/main/app/src/main/java/com/yaz/store/data/catalog/Catalog.kt#fromApk
+    // fromApk's read of the release's sums file, over SumsDigest's order: the first file the release has, the strongest.
+    /** The strongest sums file the release has, with its address from [asset]; null when it has none. */
+    internal fun strongestSums(asset: (String) -> String?): Pair<SumsDigest, String>? {
+        for (digest in SumsDigest.entries) {
+            val sums = asset(digest.file) ?: continue
+            return digest to sums
+        }
+        return null
+    }
+
+    // https://github.com/213YaZ786/Store/blob/main/app/src/main/java/com/yaz/store/data/catalog/Catalog.kt#apkNames
+    /**
+     * The digest [sums] gives for [name], lower case, or null. A line is the digest, whitespace, an optional '*' and a name,
+     * which may start with "./" (the CI runs sha256sum and sha512sum on "./<file>"); a digest not of [digest]'s length in hex
+     * is another algorithm's and never counts (GNU coreutils' checksum file format).
+     */
+    internal fun expectedSum(sums: String, name: String, digest: SumsDigest): String? {
+        for (raw in sums.lineSequence()) {
+            val line = raw.trim()
+            val cut = line.indexOfFirst { it == ' ' || it == '\t' }
+            if (cut != digest.hexLength || !SUM.matches(line.substring(0, cut))) continue
+            if (line.substring(cut).trim().removePrefix("*").removePrefix("./") == name) return line.substring(0, cut).lowercase()
+        }
+        return null
+    }
+
+    // https://github.com/213YaZ786/Store/blob/main/app/src/main/java/com/yaz/store/data/catalog/Catalog.kt#fromApk
+    // As Store checks a download against its release's sums: never weaker than the digest this app's updates were checked with
+    // before ([strongest], no downgrade), then [name]'s line in [sums], then [file] hashed with [digest]'s algorithm.
+    internal fun verified(file: File, sums: String, name: String, digest: SumsDigest, strongest: SumsDigest?): Boolean {
+        if (strongest != null && strongest.ordinal < digest.ordinal) return false
+        val expected = expectedSum(sums, name, digest) ?: return false
+        return file.exists() && hash(file, digest) == expected
     }
 
     /** Whether [candidate] is a later version than [current], number by number. */
@@ -210,7 +268,8 @@ object Updates {
      * Downloads [release], checks it and keeps it for [commitIfLeft]. False
      * when anything fails; a file that fails a check is deleted, never
      * installed. Three checks: the file comes from this app's releases on
-     * GitHub, it matches the release's SHA256SUMS, and it is this app, newer,
+     * GitHub, it matches the release's strongest sums file (SHA512SUMS, else
+     * SHA256SUMS, never weaker than one seen before), and it is this app, newer,
      * signed with the key of the installed one (Android refuses another key
      * anyway; checking first means the user is never asked for a bad file).
      * A file kept by an earlier launch and still matching is not downloaded
@@ -225,16 +284,22 @@ object Updates {
         val ok = try {
             val apk = release.apk?.takeIf(::fromRepo) ?: return@withContext false
             val sums = release.sums?.takeIf(::fromRepo) ?: return@withContext false
+            val digest = release.digest ?: return@withContext false
             val name = apk.substringAfterLast('/')
-            val expected = get(sums).decodeToString().lines()
-                .map { it.trim() }
-                .firstOrNull { it.endsWith(name) }
-                ?.substringBefore(' ')?.lowercase() ?: return@withContext false
-            if (!(file.exists() && sha256(file) == expected)) {
+            val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            // The strongest digest this app's updates were checked with, kept in the kit's own preferences.
+            val strongest = prefs.getString(STRONGEST_SUMS, null)?.let { kept -> SumsDigest.entries.firstOrNull { it.name == kept } }
+            val text = get(sums).decodeToString()
+            // A release weaker than the strongest seen, or with no line for the APK, is refused before any download.
+            if (strongest != null && strongest.ordinal < digest.ordinal) return@withContext false
+            expectedSum(text, name, digest) ?: return@withContext false
+            if (!verified(file, text, name, digest, strongest)) {
                 notice.progress(0f)
                 download(apk, file, notice::progress)
             }
-            done = if (sha256(file) == expected) stageFile(app, file, release.version, release.page) else false
+            done = if (verified(file, text, name, digest, strongest)) stageFile(app, file, release.version, release.page) else false
+            // Checked: the digest is kept when it is the strongest this app has had.
+            if (done && (strongest == null || digest.ordinal < strongest.ordinal)) prefs.edit().putString(STRONGEST_SUMS, digest.name).apply()
             done
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -249,7 +314,7 @@ object Updates {
     }
 
     /**
-     * Keeps [file], already checked against its SHA-256, as the update to
+     * Keeps [file], already checked against its release's sums, as the update to
      * install when the user leaves: it must be this app, newer, signed alike
      * (sameApp). The one way into the waiting state, for a download and for
      * the debug receiver that feeds a local APK.
@@ -469,8 +534,10 @@ object Updates {
         }
     }
 
-    private fun sha256(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
+    // https://github.com/213YaZ786/Store/blob/main/app/src/main/java/com/yaz/store/data/net/ReleaseNet.kt#sha256
+    // Store's sha256 with the algorithm of [sums] (as Store's install reads it): [file]'s digest as lower case hex, by blocks.
+    private fun hash(file: File, sums: SumsDigest): String {
+        val digest = MessageDigest.getInstance(sums.algorithm)
         file.inputStream().use { input ->
             val buffer = ByteArray(64 * 1024)
             while (true) {

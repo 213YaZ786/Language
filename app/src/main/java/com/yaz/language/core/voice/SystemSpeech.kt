@@ -143,6 +143,10 @@ internal class SystemSpeech(private val context: Context) {
         /** The loudness of the sound now, in the recognizer's dB: RecognitionListener.onRmsChanged
          *  https://developer.android.com/reference/android/speech/RecognitionListener#onRmsChanged(float) */
         fun level(rmsDb: Float) = Unit
+        // The recognizer heard speech begin, then end, as Transcribro's service reports them
+        // https://raw.githubusercontent.com/soupslurpr/Transcribro/main/app/src/main/kotlin/dev/soupslurpr/transcribro/recognitionservice/MainRecognitionService.kt#onStartListening
+        fun beginningOfSpeech() = Unit
+        fun endOfSpeech() = Unit
     }
 
     /**
@@ -225,10 +229,14 @@ internal class SystemSpeech(private val context: Context) {
             bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
 
         private val listener = object : RecognitionListener {
-            override fun onBeginningOfSpeech() = handler.removeCallbacks(silence)
+            override fun onBeginningOfSpeech() {
+                handler.removeCallbacks(silence)
+                if (!finished) callback.beginningOfSpeech()
+            }
             override fun onEndOfSpeech() {
                 handler.removeCallbacks(silence)
                 handler.postDelayed(silence, silenceMs)
+                if (!finished) callback.endOfSpeech()
             }
             override fun onPartialResults(partialResults: Bundle?) {
                 handler.removeCallbacks(silence)

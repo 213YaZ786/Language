@@ -1,11 +1,14 @@
 package com.yaz.language.core.update
 
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.yaz.language.R
@@ -43,9 +46,13 @@ class UpdateNotice(private val context: Context, private val version: String) {
             Intent(Intent.ACTION_VIEW, Uri.parse(page)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+        // GrapheneOS App Store's failure says what happened in a few words ("Installation failed"); the title names the
+        // version that failed, the text where to get it.
+        // https://github.com/GrapheneOS/AppStore/blob/main/app/src/main/res/values/strings.xml#notif_installation_failed
         post(
             base()
-                .setContentText("The update could not be installed. Tap to download it.")
+                .setContentTitle("Language $version was not installed")
+                .setContentText("Download it from its page")
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 .build()
@@ -60,7 +67,11 @@ class UpdateNotice(private val context: Context, private val version: String) {
         .setSilent(true)
 
     private fun post(note: android.app.Notification) {
+        // The permission check before notify. areNotificationsEnabled stays: it also covers the user blocking the app's notifications.
+        // https://raw.githubusercontent.com/android/snippets/main/compose/snippets/src/main/java/com/example/compose/snippets/notifications/NotificationsSnippets.kt#showNotification
+        // not ported: ActivityCompat#requestPermissions TODO (platform: no activity to ask from)
         if (!notifications.areNotificationsEnabled()) return
+        if (ActivityCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         runCatching { notifications.notify(ID, note) }
     }
 

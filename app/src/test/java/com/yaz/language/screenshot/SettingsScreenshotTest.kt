@@ -1,5 +1,6 @@
 package com.yaz.language.screenshot
 
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -26,15 +27,22 @@ class SettingsScreenshotTest : ScreenshotBase() {
 
     private val settings = Settings(updates = UpdateMode.NOTIFY, imeAutoSend = true, imeSwitchBack = false)
 
+    private val phone = listOf("phone" to "w411dp-h914dp-420dpi")
+
     private fun screen(name: String, open: String? = null) = capture(name, interact = {
         if (open != null) {
             compose.onNodeWithText(open).performClick()
             compose.waitForIdle()
         }
-    }) {
+    }) { Page() }
+
+    // The page of screen's cases below, drawn alone so the dialog's picture takes it too
+    // (https://github.com/213YaZ786/Language/blob/main/app/src/test/java/com/yaz/language/screenshot/SettingsScreenshotTest.kt#SettingsScreenshotTest)
+    @Composable
+    private fun Page() {
         SettingsContent(
             settings = settings, version = "0.1.1",
-            onBack = {}, onGuide = {}, onModels = {}, onChange = {}, onUpdates = {}, onOpen = {}
+            onGuide = {}, onModels = {}, onChange = {}, onUpdates = {}, onOpen = {}
         )
     }
 
@@ -46,4 +54,14 @@ class SettingsScreenshotTest : ScreenshotBase() {
 
     @Test
     fun about() = screen("settings_about", open = "About")
+
+    // The updates dialog open over the About section, on a phone: the case above, one more tap
+    // (https://github.com/213YaZ786/Language/blob/main/app/src/test/java/com/yaz/language/screenshot/SettingsScreenshotTest.kt#SettingsScreenshotTest)
+    @Test
+    fun updatesDialog() = capture("settings_updates_dialog", window = true, screens = phone, interact = {
+        compose.onNodeWithText("About").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Updates").performClick()
+        compose.waitForIdle()
+    }) { Page() }
 }

@@ -99,7 +99,8 @@ class HomeViewModel(context: Context, private val speech: VoiceSpeech) : ViewMod
      */
     fun stop(flush: Boolean) {
         val phase = _heard.value.phase
-        if (phase == Phase.IDLE || phase == Phase.STOPPING) return
+        // A cancel cuts even the writing out; only a second flush has nothing to add (as ImeDictation.stop)
+        if (phase == Phase.IDLE || (flush && phase == Phase.STOPPING)) return
         if (flush && phase == Phase.LISTENING) {
             _heard.update { it.copy(phase = Phase.STOPPING) }
             dictation.stop(true)
