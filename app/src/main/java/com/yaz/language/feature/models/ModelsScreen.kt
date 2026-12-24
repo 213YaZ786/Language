@@ -71,6 +71,7 @@ import com.yaz.language.ui.component.LinearWavyProgress
 import com.yaz.language.ui.component.QuietButton
 import com.yaz.language.ui.component.ZoneSurface
 import com.yaz.language.ui.component.rememberHaptics
+import com.yaz.language.ui.glass.LocalGlass
 import com.yaz.language.ui.icon.AppIcons
 import kotlinx.coroutines.delay
 import org.koin.androidx.compose.koinViewModel
@@ -334,9 +335,9 @@ private fun EngineChoices(speech: SpeechUi, networkAllowed: Boolean, actions: Mo
                     }
                     SpeechModel.State.Ready -> Text(stringResource(R.string.on_the_phone_name, name))
                     SpeechModel.State.Missing, SpeechModel.State.Failed ->
-                        if (!networkAllowed) Text(stringResource(R.string.whisper_network_off, name), color = MaterialTheme.colorScheme.error)
-                        else if (state == SpeechModel.State.Failed) Text(stringResource(R.string.whisper_failed, name), color = MaterialTheme.colorScheme.error)
-                        else if (speech.metered) Text(stringResource(R.string.whisper_mobile_data, name), color = MaterialTheme.colorScheme.error)
+                        if (!networkAllowed) Text(stringResource(R.string.whisper_network_off, name), color = LocalGlass.current?.errorTint ?: MaterialTheme.colorScheme.error)
+                        else if (state == SpeechModel.State.Failed) Text(stringResource(R.string.whisper_failed, name), color = LocalGlass.current?.errorTint ?: MaterialTheme.colorScheme.error)
+                        else if (speech.metered) Text(stringResource(R.string.whisper_mobile_data, name), color = LocalGlass.current?.errorTint ?: MaterialTheme.colorScheme.error)
                         else Text(stringResource(R.string.whisper_missing, name))
                 }
             },
@@ -418,7 +419,7 @@ private fun LanguageRowView(
             // port of it, the percentage above it
             // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/WavyProgressIndicator.kt#LinearWavyProgressIndicator
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(summary, color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(summary, color = if (error) LocalGlass.current?.errorTint ?: MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                 AnimatedVisibility(
                     visible = progress != null && !english,
                     enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
@@ -479,7 +480,7 @@ private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) 
     Text(
         title,
         style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.primary,
+        color = LocalGlass.current?.headingTint ?: MaterialTheme.colorScheme.primary,
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().padding(start = 28.dp, end = 28.dp, top = 24.dp, bottom = 10.dp)
     )

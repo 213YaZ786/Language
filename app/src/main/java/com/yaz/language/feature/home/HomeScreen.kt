@@ -499,7 +499,7 @@ private fun InputCard(
     // field and the buttons stay where they are (the card is anchored at the bottom and grows upwards), and at the
     // card's foot, upstream's place, when it takes the whole height.
     val detectedSection: (@Composable ColumnScope.() -> Unit) = {
-        heard.note?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+        heard.note?.let { Text(it, color = LocalGlass.current?.errorTint ?: MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
         // The text was cut at the cap: said in the panel's words (process_clipped).
         if (clipped) {
             Text(
@@ -515,7 +515,7 @@ private fun InputCard(
                 Text(
                     stringResource(R.string.detected_chip, detected.localizedName()),
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = LocalGlass.current?.headingTint ?: MaterialTheme.colorScheme.primary,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                 )
@@ -675,7 +675,7 @@ private fun Note(text: String, error: Boolean = false) {
     Text(
         text,
         style = MaterialTheme.typography.bodyLarge,
-        color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        color = if (error) LocalGlass.current?.errorTint ?: MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth()
     )

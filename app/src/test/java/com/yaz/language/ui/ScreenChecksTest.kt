@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +17,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -38,12 +42,22 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.ColorUtils
+import kotlin.math.abs
+import com.yaz.language.ui.component.LABEL_CONTRAST
+import com.yaz.language.ui.component.calculateContrast
+import com.yaz.language.ui.component.washedGround
+import com.yaz.language.ui.glass.Halo
+import com.yaz.language.ui.glass.glassGround
+import com.yaz.language.ui.glass.glassLookOf
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
@@ -134,6 +148,54 @@ class ScreenChecksTest {
                     contentDescription = "Add"
                 }
         )
+    }
+
+    // An opaque white box over the glass ground, then the ground bare, as the other rules' samples.
+    // https://raw.githubusercontent.com/google/Accessibility-Test-Framework-for-Android/master/src/main/java/com/google/android/apps/common/testing/accessibility/framework/checks/TextContrastCheck.java#attemptHeavyweightEval
+    @Test
+    fun ground() = assertRule("ground", drawn = true) { healthy ->
+        val look = glassLookOf(lightColorScheme(), quiet = true)
+        Box(Modifier.fillMaxSize().glassGround(look, look.ground)) {
+            Box(Modifier.fillMaxSize().then(if (healthy) Modifier else Modifier.background(Color.White))) {
+                BasicText("Recents", Modifier.align(Alignment.Center))
+            }
+        }
+    }
+
+    // The ground's four halos: place, radius, colour and alpha, on Material's baseline schemes, light then dark. The
+    // rule above reads a page against the look it declares, so a change of the look itself is only seen here.
+    // https://raw.githubusercontent.com/213YaZ786/Contacts/main/app/src/main/java/com/yaz/contacts/ui/glass/Glass.kt#glassLookOf
+    @Test
+    fun groundHalos() {
+        val baselineSchemes = listOf(false to lightColorScheme(), true to darkColorScheme())
+        for ((dark, scheme) in baselineSchemes) {
+            val halos = listOf(
+                Halo(0.15f, 0.18f, 0.55f, scheme.primary.copy(alpha = if (dark) 0.30f else 0.35f)),
+                Halo(0.95f, 0.45f, 0.60f, scheme.tertiary.copy(alpha = if (dark) 0.24f else 0.30f)),
+                Halo(0.25f, 0.85f, 0.55f, scheme.primaryContainer.copy(alpha = if (dark) 0.55f else 0.80f)),
+                Halo(0.80f, 0.95f, 0.40f, scheme.primary.copy(alpha = 0.22f))
+            )
+            assertEquals(
+                "dark = $dark",
+                halos.map { listOf(it.x, it.y, it.radius, it.color) },
+                glassLookOf(scheme, quiet = true).halos.map { listOf(it.x, it.y, it.radius, it.color) }
+            )
+            // A heading on the bare ground reads over each halo: Material's baselineContentContrast, at a label's 4.5.
+            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/androidDeviceTest/kotlin/androidx/compose/material3/ColorSchemeTest.kt#baselineContentContrast
+            val look = glassLookOf(scheme, quiet = true)
+            for (halo in look.halos) {
+                val contrast = calculateContrast(look.headingTint!!, washedGround(look.ground, halo.color))
+                assertTrue("dark = $dark: $contrast", contrast >= LABEL_CONTRAST)
+            }
+            // Still the accent: the scheme's own primary, or its tone alone moved, its hue within 3 degrees.
+            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/core/core/src/main/java/androidx/core/graphics/ColorUtils.java#colorToM3HCT
+            if (look.headingTint != scheme.primary) {
+                val (primaryHue) = FloatArray(3).also { ColorUtils.colorToM3HCT(scheme.primary.toArgb(), it) }
+                val (hue) = FloatArray(3).also { ColorUtils.colorToM3HCT(look.headingTint!!.toArgb(), it) }
+                val moved = abs(hue - primaryHue).let { if (it > 180f) 360f - it else it }
+                assertTrue("dark = $dark: hue moved by $moved", moved <= 3f)
+            }
+        }
     }
 
     @Test
@@ -260,6 +322,34 @@ class ScreenChecksTest {
     @Test
     fun ellipsis_shouldMatter_ifTheBoxIsTooNarrow() = assertFound("cut", true) {
         BasicText("User-defined", Modifier.widthIn(max = 70.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+
+    // A number on one line, end aligned, scrolled sideways: whole. The converter's own, 462 px at 40 sp, read as 512.
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/ui/ui-text/src/androidDeviceTest/kotlin/androidx/compose/ui/text/TextMeasurerTest.kt#width_shouldBeMaxIntrinsicWidth_ifSoftwrapIsDisabled_andOverflowIsClip
+    @Test
+    fun width_shouldNotMatter_ifTheLineScrolls() = assertFound("cut", false) {
+        BasicText(
+            text = "1,810.512",
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            style = TextStyle(fontSize = 40.sp, textAlign = TextAlign.End),
+            softWrap = false,
+            overflow = TextOverflow.Clip,
+            maxLines = 1
+        )
+    }
+
+    // The same number clipped by a box of 160 dp (420 px): 42 px are missing, less than a Float's step there.
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/ui/ui-text/src/androidDeviceTest/kotlin/androidx/compose/ui/text/TextMeasurerTest.kt#width_shouldBeMaxIntrinsicWidth_ifSoftwrapIsDisabled_andOverflowIsClip
+    @Test
+    fun width_shouldMatter_ifSoftwrapIsDisabled_andOverflowIsClip() = assertFound("cut", true) {
+        BasicText(
+            text = "1,810.512",
+            modifier = Modifier.widthIn(max = 160.dp),
+            style = TextStyle(fontSize = 40.sp, textAlign = TextAlign.End),
+            softWrap = false,
+            overflow = TextOverflow.Clip,
+            maxLines = 1
+        )
     }
 
     // A number clipped in two colours over an unclipped invisible one, as a battery's: [first] is its other colour.

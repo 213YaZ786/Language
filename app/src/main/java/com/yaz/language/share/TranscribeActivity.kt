@@ -49,6 +49,7 @@ import com.yaz.language.ui.component.PageGutter
 import com.yaz.language.ui.component.rememberHaptics
 import com.yaz.language.ui.component.softBottomEdge
 import com.yaz.language.ui.component.softTopEdge
+import com.yaz.language.ui.glass.LocalGlass
 import com.yaz.language.ui.theme.AppSurface
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
@@ -143,7 +144,7 @@ internal fun TranscriptScreen(model: TranscribeViewModel, onEngine: () -> Unit) 
                     Transcript.Step.NOTHING -> "No words in this sound"
                     else -> null
                 }
-                if (reason != null) Text(reason, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                if (reason != null) Text(reason, color = LocalGlass.current?.errorTint ?: MaterialTheme.colorScheme.error, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                 if (transcript.text.isNotEmpty()) {
                     SelectionContainer {
                         Text(transcript.text, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content), color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxWidth())

@@ -81,6 +81,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.toArgb
+import com.yaz.language.ui.glass.ContrastColorUtil
 import com.yaz.language.ui.glass.LocalGlass
 import com.yaz.language.ui.glass.LocalGlassBackdrop
 import com.yaz.language.ui.glass.glassFloating
@@ -112,12 +114,13 @@ fun FloatingPane(
         ZoneSurface(shape = shape, modifier = modifier, accent = accent, onClick = onClick, shadowElevation = shadowElevation, content = content)
         return
     }
-    // On the accent wash, the text by its ratio against the wash over the ground (readableOver, point 169).
+    // On the accent wash, ZoneSurface's accent text, the same formula: read on the wash over the halo it reads worst on
+    // (point 169), always on the words' side of the page, so it reads beside the halo too.
     val scheme = MaterialTheme.colorScheme
-    val color = when {
-        !accent -> scheme.onSurface
-        look.dark -> readableOver(washedGround(look.ground, look.accentTint), scheme.onSurface, scheme.onPrimaryContainer, LABEL_CONTRAST)
-        else -> readableOver(washedGround(look.ground, look.accentTint), scheme.onPrimaryContainer, scheme.onSurface, LABEL_CONTRAST)
+    val color = if (!accent) scheme.onSurface else remember(look, scheme) {
+        val background = washedGround(look.haloGround ?: look.ground, look.accentTint)
+        val words = if (look.dark) scheme.onSurface else groundSide(scheme.onSurface, scheme.onPrimaryContainer, true)
+        Color(ContrastColorUtil.ensureTextContrast(words.toArgb(), background.toArgb(), look.dark))
     }
     CompositionLocalProvider(LocalContentColor provides color) {
         Box(
@@ -180,7 +183,7 @@ fun FloatingTop(
                     title,
                     // Every title in the accent (the user, 2026-10-31), as SettingsTiles' SettingsSectionTitle.
                     style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.primary,
+                    color = LocalGlass.current?.headingTint ?: MaterialTheme.colorScheme.primary,
                     textAlign = TextAlign.Center,
                     modifier = if (collapse == null) Modifier.semantics { heading() }
                     else Modifier
@@ -549,7 +552,7 @@ private fun LargeTitleBlock(spec: LargeTitle, collapse: TitleCollapse) {
         Text(
             spec.title,
             style = MaterialTheme.typography.displaySmall,
-            color = MaterialTheme.colorScheme.primary,
+            color = LocalGlass.current?.headingTint ?: MaterialTheme.colorScheme.primary,
             textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,

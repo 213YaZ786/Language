@@ -406,7 +406,16 @@ private fun HoldPalette(
         Column(
             modifier
                 .widthIn(max = width)
-                .then(if (scrolls) Modifier.heightIn(max = maxHeight).verticalScroll(scrollState) else Modifier)
+                // Both cut edges fade while more waits beyond them, as ChoiceDialog's list does, never a hard clip.
+                // https://raw.githubusercontent.com/android/snippets/main/compose/snippets/src/main/java/com/example/compose/snippets/graphics/GraphicsModifiersSnippets.kt#FadedEdgeBox
+                .then(
+                    if (scrolls) Modifier
+                        .heightIn(max = maxHeight)
+                        .softTopEdge({ 0.dp }, { if (scrollState.canScrollBackward) 1f else 0f })
+                        .softBottomEdge({ 0.dp }, { if (scrollState.canScrollForward) 1f else 0f })
+                        .verticalScroll(scrollState)
+                    else Modifier
+                )
         ) {
             Column(
                 Modifier.onSizeChanged {

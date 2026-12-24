@@ -1,5 +1,6 @@
 package com.yaz.language.ui.component
 
+import com.yaz.language.ui.glass.ContrastColorUtil
 import com.yaz.language.ui.glass.GlassLook
 import com.yaz.language.ui.glass.LocalGlass
 import com.yaz.language.ui.glass.glassZone
@@ -73,10 +74,14 @@ fun ZoneSurface(
     // fall back to black: the glass carries the page's text colour instead.
     val text = when {
         glass == null -> contentColorFor(backgroundColor)
-        accent -> readableOn(
-            washedGround(glass.ground, wash),
-            MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.onPrimaryContainer
-        )
+        // Read on the wash over the halo it reads worst on, always on the words' side of the page, so it reads beside the
+        // halo too: by night the page's own text, lightened up to white, by day the darker of the pair, darkened up to
+        // black, until it reaches a label's ratio there (Android's ensureTextContrast).
+        accent -> remember(glass, scheme, wash) {
+            val background = washedGround(glass.haloGround ?: glass.ground, wash)
+            val words = if (glass.dark) scheme.onSurface else groundSide(scheme.onSurface, scheme.onPrimaryContainer, true)
+            Color(ContrastColorUtil.ensureTextContrast(words.toArgb(), background.toArgb(), glass.dark))
+        }
         else -> MaterialTheme.colorScheme.onSurface
     }
     if (onClick == null) {

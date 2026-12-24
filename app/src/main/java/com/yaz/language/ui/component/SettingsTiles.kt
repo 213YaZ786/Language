@@ -73,6 +73,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntSize
+import com.yaz.language.ui.glass.LocalGlass
 import androidx.compose.ui.unit.TextUnit
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -318,7 +319,7 @@ fun SettingsSectionTitle(title: String) {
     Text(
         title,
         style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.primary,
+        color = LocalGlass.current?.headingTint ?: MaterialTheme.colorScheme.primary,
         textAlign = TextAlign.Center,
         modifier = Modifier
             .fillMaxWidth()

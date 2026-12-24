@@ -307,6 +307,11 @@ fun PillMenu(state: PillMenuState, items: List<PillItem>, @Suppress("UNUSED_PARA
                     }
                     // Over the dimmed screen in a window of its own the groups float on no backdrop, as GlassMenu provides it.
                     CompositionLocalProvider(LocalGlassBackdrop provides null) {
+                        // Both cut edges fade while more waits beyond them, as ChoiceDialog's list does, never a hard
+                        // clip; a pane that does not scroll takes no layer.
+                        // https://raw.githubusercontent.com/android/snippets/main/compose/snippets/src/main/java/com/example/compose/snippets/graphics/GraphicsModifiersSnippets.kt#FadedEdgeBox
+                        val scrollState = rememberScrollState()
+                        val scrolls = scrollState.canScrollBackward || scrollState.canScrollForward
                         Column(
                             Modifier
                                 .graphicsLayer {
@@ -321,7 +326,13 @@ fun PillMenu(state: PillMenuState, items: List<PillItem>, @Suppress("UNUSED_PARA
                                 // A tap on the pane is consumed so the scrim behind does not close, by no control: TalkBack
                                 // finds no unnamed button here.
                                 .pointerInput(Unit) { detectTapGestures { } }
-                                .verticalScroll(rememberScrollState())
+                                .then(
+                                    if (scrolls) Modifier
+                                        .softTopEdge({ 0.dp }, { if (scrollState.canScrollBackward) 1f else 0f })
+                                        .softBottomEdge({ 0.dp }, { if (scrollState.canScrollForward) 1f else 0f })
+                                    else Modifier
+                                )
+                                .verticalScroll(scrollState)
                                 // Room inside the scroll's clip for the groups' shadows, above the first and under the last.
                                 .padding(vertical = PANE_SHADOW_ROOM),
                             verticalArrangement = Arrangement.spacedBy(GroupSpacing)

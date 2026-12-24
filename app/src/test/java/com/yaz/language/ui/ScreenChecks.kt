@@ -9,8 +9,16 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inspector.WindowInspector
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.LayoutInfo
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.InspectableValue
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -26,8 +34,11 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
+import com.yaz.language.ui.glass.GlassLook
+import com.yaz.language.ui.glass.drawGround
 import java.io.File
 import java.text.BreakIterator
 import java.util.Locale
@@ -42,7 +53,7 @@ import kotlin.math.sqrt
 import org.robolectric.Shadows.shadowOf
 
 // The checks every picture of every app is measured with, the same way: contrast, target, label, action, gutter, word, cut,
-// guide.
+// guide, ground.
 // Each finding is one line "picture | rule | element | measure", appended to build/outputs/screen-checks.txt.
 // SCREEN_CHECKS=report only writes them; otherwise the picture's findings fail its test.
 // An app's accepted findings, each with its reason, are in app/src/test/resources/screen-checks-accepted.txt.
@@ -90,7 +101,11 @@ internal fun screenFindings(
     speakableTextPresent(roots, ::result)
     guideWords(roots, ::result)
     noEllipsizedText(roots, ::result)
-    textContrast(path, roots, ::result)
+    val screenCapture = screenCapture(path, roots)
+    if (screenCapture != null) {
+        textContrast(screenCapture, roots, ::result)
+        groundContrast(screenCapture, roots, ::result)
+    }
     return suppressMatchingResults(results, suppressingMatcher)
 }
 
@@ -103,7 +118,7 @@ internal class ResultMatcher(val rule: String, val picture: String, val element:
     }
 }
 
-private val RULES = setOf("gutter", "target", "label", "action", "word", "cut", "contrast", "guide")
+private val RULES = setOf("gutter", "target", "label", "action", "word", "cut", "contrast", "guide", "ground")
 
 // The app's accepted findings, "rule | picture prefix | element prefix | reason" each line. A line that could accept
 // more than it says (no rule, no reason, any picture and any element) fails the test rather than blind the check.
@@ -308,14 +323,20 @@ private fun textLayouts(node: SemanticsNode): List<TextLayoutResult> {
 
 // A BasicText whose style has no font size is drawn at 14 sp, but the layout it hands to its semantics is made again
 // from the raw style, at Paint's 12 px: no line breaks and nothing is ellipsized there. Measured again at 14 sp.
+// A text that may not wrap, or offered an endless width (a line that scrolls sideways), comes back on a paragraph
+// Constraints.Infinity wide (2 147 483 647 px, ParagraphLayoutCache#slowCreateTextLayoutResultOrNull): end aligned, its
+// line stands near 2^31, where a Float counts by 128 px, and 336 px read as 384. Measured again under the constraints it
+// was drawn with, the paragraph is as wide as its text; a bounded width still bounds the size, so a cut text stays cut.
+// https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/text/modifiers/ParagraphLayoutCache.kt#slowCreateTextLayoutResultOrNull
 // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/ui/ui-text/src/commonMain/kotlin/androidx/compose/ui/text/TextMeasurer.kt#L152-L202
 private fun asDrawn(result: TextLayoutResult): TextLayoutResult {
     val input = result.layoutInput
-    if (input.style.fontSize.isSp || input.style.fontSize.isEm) return result
+    val hasFontSize = input.style.fontSize.isSp || input.style.fontSize.isEm
+    if (hasFontSize && input.softWrap && input.constraints.hasBoundedWidth) return result
     val textMeasurer = TextMeasurer(input.fontFamilyResolver, input.density, input.layoutDirection)
     return textMeasurer.measure(
         text = input.text,
-        style = input.style.copy(fontSize = 14.sp),
+        style = if (hasFontSize) input.style else input.style.copy(fontSize = 14.sp),
         overflow = input.overflow,
         softWrap = input.softWrap,
         maxLines = input.maxLines,
@@ -577,15 +598,21 @@ private fun getLocationTextToViewMap(allViews: List<TextLayer>): List<List<TextL
     return locationTextToViewMap
 }
 
-private fun textContrast(path: String, roots: List<ShownRoot>, finding: Finding) {
+// The picture at [path], read once for the rules that look at its colours, as attemptHeavyweightEval takes its
+// screenCapture: null without one, and these rules are not run. Moved out of textContrast.
+// https://raw.githubusercontent.com/google/Accessibility-Test-Framework-for-Android/master/src/main/java/com/google/android/apps/common/testing/accessibility/framework/checks/TextContrastCheck.java#attemptHeavyweightEval
+private fun screenCapture(path: String, roots: List<ShownRoot>): Picture? {
     val file = File(path)
-    if (!file.exists()) return
+    if (!file.exists()) return null
     val bitmap = checkNotNull(BitmapFactory.decodeFile(file.path)) { "$path: not a picture" }
     val pixels = IntArray(bitmap.width * bitmap.height)
     bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
     val picture = Picture(pixels, bitmap.width, bitmap.height, bitmap.width.toFloat() / roots.maxOf { it.view.rootView.width })
     bitmap.recycle()
+    return picture
+}
 
+private fun textContrast(picture: Picture, roots: List<ShownRoot>, finding: Finding) {
     val topmost = roots.filter { it.unmerged.size > 1 }.maxOfOrNull { it.window } ?: return
     roots.filter { it.window == topmost }.forEach { root ->
         val density = root.view.resources.displayMetrics.density
@@ -641,6 +668,53 @@ private fun textContrast(path: String, roots: List<ShownRoot>, finding: Finding)
             if (ratio < CONTRAST_RATIO_WCAG_LARGE_TEXT - 0.05) {
                 finding("contrast", root, node, measure(ratio, CONTRAST_RATIO_WCAG_LARGE_TEXT, ink, ground))
             }
+        }
+    }
+}
+
+// The ground of the page on screen: the look told by the innermost glassGround as wide and as high as the root, and its
+// place in the window. The modifiers of a node and of its parents, read as LayoutInfo gives them to the inspector.
+// https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/ui/ui/src/commonMain/kotlin/androidx/compose/ui/layout/LayoutInfo.kt#LayoutInfo
+private fun getModifierInfo(root: ShownRoot): Pair<GlassLook?, Rect>? = root.unmerged.filter { onScreen(root, it) }.mapNotNull { node ->
+    generateSequence<LayoutInfo>(node.layoutInfo) { it.parentInfo }.flatMap { it.getModifierInfo() }.firstNotNullOfOrNull { info ->
+        val modifier = info.modifier as? InspectableValue
+        val coordinates = info.coordinates
+        if (modifier?.nameFallback != "glassGround" || !coordinates.isAttached) return@firstNotNullOfOrNull null
+        val bounds = Rect(coordinates.positionInWindow(), coordinates.size.toSize())
+        if (bounds.width < root.view.width - 1 || bounds.height < root.view.height - 1) return@firstNotNullOfOrNull null
+        modifier.inspectableElements.first { it.name == "look" }.value as GlassLook? to bounds
+    }
+}.lastOrNull()
+
+// A whole page (one root alone, no dialog, no menu) shows its glass ground in its margins: in the middle of the gutter
+// (assertGutters' 16 dp), both sides, at nine heights, the picture's colour against the one drawGround paints there, at
+// ContrastSwatch's limit for two colours to be one. Nothing without glass: the page is its plain ground then.
+// The picture and its bounds read as TextContrastCheck's attemptHeavyweightEval reads them.
+// https://raw.githubusercontent.com/google/Accessibility-Test-Framework-for-Android/master/src/main/java/com/google/android/apps/common/testing/accessibility/framework/checks/TextContrastCheck.java#attemptHeavyweightEval
+private fun groundContrast(screenCapture: Picture, roots: List<ShownRoot>, finding: Finding) {
+    val root = roots.filter { it.unmerged.size > 1 }.singleOrNull() ?: return
+    val (look, viewBounds) = getModifierInfo(root) ?: return
+    if (look == null) return
+    val scale = screenCapture.scale
+    val expected = ImageBitmap((viewBounds.width * scale).roundToInt(), (viewBounds.height * scale).roundToInt())
+    CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(expected), Size(expected.width.toFloat(), expected.height.toFloat())) {
+        drawGround(look, look.ground)
+    }
+    val backgroundColors = expected.asAndroidBitmap()
+    val margin = (8f * root.view.resources.displayMetrics.density * scale).roundToInt()
+    val left = (viewBounds.left * scale).roundToInt()
+    val top = (viewBounds.top * scale).roundToInt()
+    for ((side, x) in listOf("left" to margin, "right" to expected.width - 1 - margin)) {
+        val lowContrast = (1..9).mapNotNull { tenth ->
+            val y = expected.height * tenth / 10
+            if (left + x !in 0 until screenCapture.width || top + y !in 0 until screenCapture.height) return@mapNotNull null
+            val foreground = screenCapture.pixels[(top + y) * screenCapture.width + left + x]
+            val background = backgroundColors.getPixel(x, y)
+            if (colorDifference(foreground, background) < COLOR_DIFFERENCE_LIMIT) null
+            else String.format(Locale.ROOT, "#%06X for #%06X at %d %%", foreground and 0xFFFFFF, background and 0xFFFFFF, tenth * 10)
+        }
+        if (lowContrast.isNotEmpty()) {
+            finding("ground", root, root.unmerged.first(), "$side margin not the page's ground: ${lowContrast.joinToString(", ")}")
         }
     }
 }

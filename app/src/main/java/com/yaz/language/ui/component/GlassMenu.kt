@@ -142,6 +142,11 @@ fun GlassMenu(
             }
         val isInspecting = LocalInspectionMode.current
         CompositionLocalProvider(LocalGlassBackdrop provides null) {
+            // Both cut edges fade while more waits beyond them, as ChoiceDialog's list does, never a hard clip; a menu
+            // that does not scroll takes no layer, so nothing clips its groups' shadows.
+            // https://raw.githubusercontent.com/android/snippets/main/compose/snippets/src/main/java/com/example/compose/snippets/graphics/GraphicsModifiersSnippets.kt#FadedEdgeBox
+            val scrollState = rememberScrollState()
+            val scrolls = scrollState.canScrollBackward || scrollState.canScrollForward
             Layout(
                 content = {
                     Column(
@@ -159,7 +164,13 @@ fun GlassMenu(
                                 this.transformOrigin = transformOrigin
                             }
                             .fillMaxWidth()
-                            .verticalScroll(rememberScrollState()),
+                            .then(
+                                if (scrolls) Modifier
+                                    .softTopEdge({ 0.dp }, { if (scrollState.canScrollBackward) 1f else 0f })
+                                    .softBottomEdge({ 0.dp }, { if (scrollState.canScrollForward) 1f else 0f })
+                                else Modifier
+                            )
+                            .verticalScroll(scrollState),
                         verticalArrangement = Arrangement.spacedBy(GroupSpacing),
                         content = content
                     )

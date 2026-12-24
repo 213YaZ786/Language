@@ -79,7 +79,7 @@ class MotionOnSchemeTest {
     private val materialScales = setOf(0.8f, 0.2f, 0.92f)
 
     /** The code of a Kotlin file with its comments blanked (nested block comments too) and its strings emptied. */
-    private fun code(source: String): String {
+    internal fun code(source: String): String {
         val out = StringBuilder(source.length)
         var i = 0
         while (i < source.length) {
@@ -126,7 +126,7 @@ class MotionOnSchemeTest {
     }
 
     /** What lies between the opening bracket at [open] and its match, of the same kind. */
-    private fun inside(code: String, open: Int): String {
+    internal fun inside(code: String, open: Int): String {
         val left = code[open]
         val right = if (left == '(') ')' else '}'
         var depth = 0
