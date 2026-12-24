@@ -2,6 +2,7 @@ package com.yaz.language.share
 
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.yaz.language.core.VoiceSpeech
@@ -27,8 +28,20 @@ data class Transcript(
     val text: String = "",
     val durationMs: Long = 0,
     val positionMs: Long = 0,
+    /** The phrases with their words' times, for the subtitles; empty when no times came. */
+    val segments: List<TimedSegment> = emptyList(),
+    /** The sound's own name, as the app that shared it gives it. */
+    val name: String? = null,
+    val save: SaveResult = SaveResult.NONE,
 ) {
     enum class Step { READING, WRITING, DONE, CANCELLED, NO_ENGINE, UNREADABLE, NOTHING }
+
+    /**
+     * What became of the subtitles' file
+     * https://raw.githubusercontent.com/RisorseArtificiali/anti-vocale/HEAD/app/src/main/java/com/antivocale/app/util/TranscriptFileSaver.kt#SaveResult
+     * not ported: failureOrNull, savedFolderOrNull, savedFileNameOrNull (point 31)
+     */
+    enum class SaveResult { NONE, SAVED, FAILED }
 
     /** The share of the sound written out, 0 to 1; 0 when the length is not known. */
     val progress: Float get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
@@ -61,6 +74,8 @@ class TranscribeViewModel(context: Context, private val speech: VoiceSpeech) : V
             it.copy(
                 text = if (it.text.isEmpty()) text else it.text + " " + text,
                 positionMs = maxOf(it.positionMs, words.maxOfOrNull { word -> word.endMs } ?: 0L),
+                segments = if (words.isEmpty()) it.segments
+                    else it.segments + TimedSegment(words.first().startMs, words.last().endMs, text, words),
             )
         }
         override fun stopped(why: Dictation.Why) = _transcript.update {
@@ -79,6 +94,7 @@ class TranscribeViewModel(context: Context, private val speech: VoiceSpeech) : V
                 _transcript.value = Transcript(Transcript.Step.NO_ENGINE)
                 return@launch
             }
+            val name = withContext(Dispatchers.IO) { getContentFileName(uri) }
             val source = withContext(Dispatchers.IO) { runCatching { AudioDecode.DecodedSource.open(app, uri) }.getOrNull() }
             if (source == null) {
                 _transcript.value = Transcript(Transcript.Step.UNREADABLE)
@@ -89,7 +105,7 @@ class TranscribeViewModel(context: Context, private val speech: VoiceSpeech) : V
                 source.release()
                 return@launch
             }
-            _transcript.value = Transcript(Transcript.Step.WRITING, durationMs = source.durationMs)
+            _transcript.value = Transcript(Transcript.Step.WRITING, durationMs = source.durationMs, name = name)
             val ok = dictation.start(
                 Dictation.Engine.WHISPER, Locale.ROOT, speech.model.file, listener,
                 source = source,
@@ -103,6 +119,40 @@ class TranscribeViewModel(context: Context, private val speech: VoiceSpeech) : V
             }
         }
     }
+
+    /**
+     * The name the sharing app gives the sound, null when it says none
+     * https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/utils/AndroidExtensions.kt#getContentFileName
+     */
+    private fun getContentFileName(uri: Uri): String? = runCatching {
+        app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            cursor.moveToFirst()
+            cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME).let(cursor::getString)
+        }
+    }.getOrNull()
+
+    /** Writes the subtitles into [uri], the file the user just named; a write that fails is told on the page. */
+    fun save(uri: Uri, format: Subtitles.Format) {
+        val segments = _transcript.value.segments
+        _transcript.update { it.copy(save = Transcript.SaveResult.NONE) }
+        viewModelScope.launch {
+            val saved = segments.isNotEmpty() && withContext(Dispatchers.IO) { write(uri, Subtitles.render(segments, format)) }
+            _transcript.update { it.copy(save = if (saved) Transcript.SaveResult.SAVED else Transcript.SaveResult.FAILED) }
+        }
+    }
+
+    /**
+     * "wt": a file chosen over keeps nothing of what it held
+     * https://raw.githubusercontent.com/RisorseArtificiali/anti-vocale/HEAD/app/src/main/java/com/antivocale/app/util/TranscriptFileSaver.kt#L236-L241
+     */
+    private fun write(uri: Uri, text: String): Boolean = runCatching {
+        app.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+            out.write(text.toByteArray(Charsets.UTF_8))
+        } != null
+    }.getOrDefault(false)
+
+    /** No app on the phone lets the user name a file: told as a write that failed. */
+    fun saveRefused() = _transcript.update { it.copy(save = Transcript.SaveResult.FAILED) }
 
     /**
      * Stops the writing, keeping the words so far. A ViewModel's work ends with its scope

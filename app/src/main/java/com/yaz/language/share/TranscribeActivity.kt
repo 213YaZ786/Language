@@ -9,8 +9,10 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,6 +36,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -42,6 +47,7 @@ import com.yaz.language.MainActivity
 import com.yaz.language.core.common.AdvancedProtection
 import com.yaz.language.core.common.setSecureScreen
 import com.yaz.language.ui.component.BoldButton
+import com.yaz.language.ui.component.ChoiceDialog
 import com.yaz.language.ui.component.FloatingFrame
 import com.yaz.language.ui.component.FloatingTop
 import com.yaz.language.ui.component.LoadingMark
@@ -54,7 +60,7 @@ import com.yaz.language.ui.theme.AppSurface
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
 /**
- * A sound shared to Language (ACTION_SEND of audio): its words, to copy or share. Only another app's content:// is
+ * A sound shared to Language (ACTION_SEND of audio): its words, to copy, share or save as subtitles. Only another app's content:// is
  * read, never a file:// nor one of Language's own (developer.android.com/privacy-and-security/risks/content-resolver,
  * https://developer.android.com/privacy-and-security/risks/content-resolver); the intent only names the sound.
  * Built as Home's try zone (FloatingFrame under a title pill, a ZoneSurface, BoldButtons), Calculator's glass screens
@@ -104,6 +110,22 @@ internal fun TranscriptScreen(model: TranscribeViewModel, onEngine: () -> Unit) 
             else -> Unit
         }
     }
+    LaunchedEffect(transcript.save) {
+        when (transcript.save) {
+            Transcript.SaveResult.SAVED -> haptics.done()
+            Transcript.SaveResult.FAILED -> haptics.reject()
+            Transcript.SaveResult.NONE -> Unit
+        }
+    }
+    // The file the user names in Android's own "save as", one contract per type (its mime is the contract's)
+    // https://developer.android.com/training/data-storage/shared/documents-files#create-file
+    val srtFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(Subtitles.Format.SRT.mime)) { uri ->
+        if (uri != null) model.save(uri, Subtitles.Format.SRT)
+    }
+    val vttFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(Subtitles.Format.VTT.mime)) { uri ->
+        if (uri != null) model.save(uri, Subtitles.Format.VTT)
+    }
+    var choosingFormat by rememberSaveable { mutableStateOf(false) }
     val working = transcript.step == Transcript.Step.READING || transcript.step == Transcript.Step.WRITING
     // The writing runs while the screen is open and nothing runs once it is left: the screen stays on until it is done
     // (a window flag, no permission) https://developer.android.com/develop/background-work/background-tasks/awake/screen-on
@@ -161,6 +183,10 @@ internal fun TranscriptScreen(model: TranscribeViewModel, onEngine: () -> Unit) 
                     )
                 }
             }
+            // Under the words, as the progress: nothing above it moves
+            if (transcript.save == Transcript.SaveResult.FAILED) {
+                Text("The file could not be saved", color = LocalGlass.current?.errorTint ?: MaterialTheme.colorScheme.error, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            }
             // The buttons in measured, balanced rows (HomeScreen's BalancedButtons), their labels wrapping between words.
             val has = transcript.text.isNotBlank()
             BalancedButtons(
@@ -184,11 +210,27 @@ internal fun TranscriptScreen(model: TranscribeViewModel, onEngine: () -> Unit) 
                                 context.startActivity(Intent.createChooser(send, null))
                             }, enabled = has, modifier = it) { GroupLabel("Share") }
                         })
+                        if (transcript.step == Transcript.Step.DONE && transcript.segments.isNotEmpty()) {
+                            add(ButtonSpec("Subtitles") {
+                                BoldButton(onClick = { choosingFormat = true }, modifier = it) { GroupLabel("Subtitles") }
+                            })
+                        }
                     }
                 },
                 Modifier.widthIn(max = 520.dp)
             )
         }
+    }
+    if (choosingFormat) {
+        ChoiceDialog(
+            title = "Subtitles",
+            options = Subtitles.Format.entries.map { it to it.name },
+            onPick = { format ->
+                val file = if (format == Subtitles.Format.SRT) srtFile else vttFile
+                runCatching { file.launch(Subtitles.fileName(transcript.name, format)) }.onFailure { model.saveRefused() }
+            },
+            onDismiss = { choosingFormat = false },
+        )
     }
 }
 

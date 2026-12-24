@@ -19,6 +19,8 @@ import com.yaz.language.core.voice.Dictation
 import com.yaz.language.core.voice.MicSource
 import com.yaz.language.core.voice.SpeechModel
 import com.yaz.language.core.voice.Whisper
+import com.yaz.language.data.settings.SettingsStore
+import com.yaz.language.punctuation.SpokenTranscript
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -52,6 +54,7 @@ import java.util.Locale
 class VoiceRecognitionService : RecognitionService() {
 
     private val speech: VoiceSpeech by inject()
+    private val store: SettingsStore by inject()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var session: Session? = null
 
@@ -142,6 +145,8 @@ class VoiceRecognitionService : RecognitionService() {
             intent.getStringExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION) == RecognizerIntent.EXTRA_AUDIO_SOURCE
         private val words = StringBuilder()
         private val parts = ArrayList<Parcelable>()
+        // The marks said by name, when the setting is on: never on words asked with their times, which name the words said
+        private val spoken = if (store.current.spokenPunctuation && !timed) SpokenTranscript() else null
         private var began = false
         private var speaking = false
         private var over = false
@@ -151,6 +156,7 @@ class VoiceRecognitionService : RecognitionService() {
             val asked = Extras.language(intent)
             // No language named and detection asked: whisper finds it from the sound (an empty code is "auto")
             val language = asked ?: if (detection) Locale.ROOT else speech.language()
+            spoken?.language = language.language
             val handed = streamOf(intent)
             if (handed.bad) return fail(SpeechRecognizer.ERROR_AUDIO)
             val stream = handed.source
@@ -233,6 +239,14 @@ class VoiceRecognitionService : RecognitionService() {
         private fun commit(text: String, phraseParts: List<Parcelable>) {
             // An engine that gave words without telling speech began
             if (!began) beginningOfSpeech()
+            if (spoken != null) {
+                // A segment handed over cannot be taken back: "scratch that" gives none
+                val phrase = spoken.commit(text)
+                if (segmented && Build.VERSION.SDK_INT >= 33) {
+                    if (phrase.isNotEmpty()) safely { callback.segmentResults(bundle(phrase)) }
+                } else if (partials) safely { callback.partialResults(bundle(spoken.text())) }
+                return
+            }
             if (words.isNotEmpty()) words.append(' ')
             words.append(text)
             if (segmented && Build.VERSION.SDK_INT >= 33) safely { callback.segmentResults(bundle(text, phraseParts)) }
@@ -244,6 +258,7 @@ class VoiceRecognitionService : RecognitionService() {
         }
 
         override fun language(code: String) {
+            spoken?.language = code
             if (!detection || over || Build.VERSION.SDK_INT < 34) return
             val result = Bundle().apply {
                 putString(SpeechRecognizer.DETECTED_LANGUAGE, Locale.forLanguageTag(code).toLanguageTag())
@@ -259,17 +274,19 @@ class VoiceRecognitionService : RecognitionService() {
             if (over) return
             endOfSpeech()
             over = true
+            val words = spoken?.text() ?: words.toString()
             when {
                 segmented && Build.VERSION.SDK_INT >= 33 && why != Dictation.Why.FAILED &&
                     why != Dictation.Why.UNAVAILABLE && why != Dictation.Why.NO_MICROPHONE_RIGHT ->
                     safely { callback.endOfSegmentedSession() }
-                words.isNotEmpty() -> safely { callback.results(bundle(words.toString(), parts)) }
+                words.isNotEmpty() -> safely { callback.results(bundle(words, parts)) }
                 else -> safely { callback.error(errorFor(why)) }
             }
             finish()
         }
 
-        private fun joined(partial: String) = if (words.isEmpty()) partial else "$words $partial"
+        private fun joined(partial: String) =
+            spoken?.text(partial) ?: if (words.isEmpty()) partial else "$words $partial"
 
         private fun fail(error: Int) {
             over = true

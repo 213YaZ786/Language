@@ -10,6 +10,8 @@ import android.speech.SpeechRecognizer
 import android.view.WindowManager
 import com.yaz.language.core.VoiceSpeech
 import com.yaz.language.core.voice.SpeechModel
+import com.yaz.language.data.settings.Settings
+import com.yaz.language.data.settings.SettingsStore
 import com.yaz.language.di.appModule
 import com.yaz.language.feature.home.Phase
 import com.yaz.language.heard
@@ -62,12 +64,40 @@ class RecognizeTest {
         loadKoinModules(module { single { speech } })
     }
 
+    private val locale = Locale.getDefault()
+
     @After
-    fun tearDown() = stopKoin()
+    fun tearDown() {
+        stopKoin()
+        Locale.setDefault(locale)
+    }
 
     private fun asked(language: Locale = Locale.getDefault()) = Asked(language, 3_000L, null, null)
 
-    private fun model(on: VoiceSpeech = speech) = RecognizeViewModel(app, on)
+    private fun model(on: VoiceSpeech = speech, settings: Settings = Settings()) =
+        RecognizeViewModel(app, on, SettingsStore(app).apply { update { settings } })
+
+    /** The phrases handed over one by one by the recognizer, then its end; what the panel gives the app. */
+    private fun said(settings: Settings, language: Locale, vararg phrases: String): String? {
+        Locale.setDefault(language)
+        val model = model(systemSpeech(app), settings)
+        model.start(asked(language))
+        val recognizer = listeningRecognizer()
+        phrases.forEach { recognizer.triggerOnSegmentResults(heard(it)) }
+        idle()
+        model.stop(true)
+        recognizer.triggerOnEndOfSegmentedSession()
+        pumpUntil("the end") { model.heard.value.phase == Phase.IDLE }
+        return model.result.value
+    }
+
+    // The commands' own cases: https://raw.githubusercontent.com/overpolish/screenwide/HEAD/src-tauri/crates/dictation/src/commands/tests.rs
+    @Test
+    fun theMarksSaidByNameAreWrittenOnlyWhenAsked() {
+        val phrases = arrayOf("Bonjour virgule Paul.", "À la ligne.", "Tu viens", "point d'interrogation", "Pardon", "Efface ça.")
+        assertEquals("Bonjour, Paul.\nTu viens?", said(Settings(spokenPunctuation = true), Locale.FRENCH, *phrases))
+        assertEquals(phrases.joinToString(" "), said(Settings(), Locale.FRENCH, *phrases))
+    }
 
     @Test
     fun backWhileTheWordsAreWrittenOutHandsNothingBack() {

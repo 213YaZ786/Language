@@ -11,6 +11,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import com.yaz.language.core.VoiceSpeech
 import com.yaz.language.core.voice.Dictation
+import com.yaz.language.core.voice.Whisper
 import com.yaz.language.data.settings.SettingsStore
 import com.yaz.language.di.appModule
 import com.yaz.language.answerSupport
@@ -24,6 +25,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.android.ext.koin.androidContext
+import org.koin.core.context.GlobalContext
 import org.koin.core.context.loadKoinModules
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
@@ -47,6 +49,9 @@ class VoiceRecognitionServiceTest {
 
     private val app = RuntimeEnvironment.getApplication()
     private val told = mutableListOf<String>()
+
+    /** The words given, in the order they came. */
+    private val texts = mutableListOf<String>()
     private lateinit var speech: VoiceSpeech
     private lateinit var service: VoiceRecognitionService
 
@@ -79,7 +84,11 @@ class VoiceRecognitionServiceTest {
                 "equals" -> proxy === args?.get(0)
                 "onError" -> { told += "onError ${args!![0]}"; null }
                 "onRmsChanged" -> null
-                else -> { told += method.name; null }
+                else -> {
+                    told += method.name
+                    (args?.firstOrNull() as? Bundle)?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.let { texts += it.first() }
+                    null
+                }
             }
         }
         return RecognitionService.Callback::class.java
@@ -145,6 +154,46 @@ class VoiceRecognitionServiceTest {
         session.stopped(Dictation.Why.SILENCE)
         assertEquals(listOf("onBeginningOfSpeech", "onEndOfSpeech", "onResults"), told)
     }
+
+    /** The words a caller gets for [phrases], said in French. */
+    private fun given(on: Boolean, vararg phrases: String, ask: Intent.() -> Unit = {}): List<String> {
+        val store: SettingsStore = GlobalContext.get().get()
+        store.update { it.copy(spokenPunctuation = on) }
+        texts.clear()
+        call("onStartListening", listen().putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fr-FR").apply(ask), callback())
+        idle()
+        val session = session()
+        phrases.forEach { session.committedWords(it, listOf(Whisper.Word(it, 0, 500))) }
+        session.stopped(Dictation.Why.SILENCE)
+        return texts.toList()
+    }
+
+    private val phrases = arrayOf("Bonjour virgule Paul.", "À la ligne.", "Tu viens", "point d'interrogation", "Pardon", "Efface ça.")
+
+    // The marks and the commands said by name, the cases of
+    // https://raw.githubusercontent.com/overpolish/screenwide/HEAD/src-tauri/crates/dictation/src/commands/tests.rs#each_language_takes_its_own_commands
+    @Test
+    fun theMarksSaidByNameAreWrittenOverTheWholeResult() =
+        assertEquals(listOf("Bonjour, Paul.\nTu viens?"), given(true, *phrases))
+
+    @Test
+    fun offNotOneCharacterChanges() {
+        assertEquals(listOf(phrases.joinToString(" ")), given(false, *phrases))
+        assertEquals(phrases.toList(), given(false, *phrases) { putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_SEGMENTED_SESSION) })
+    }
+
+    // A segment given cannot be taken back: the command is only not written
+    @Test
+    fun eachSegmentHasItsOwnMarks() = assertEquals(
+        listOf("Bonjour, Paul.", "\n", "Tu viens", "?", "Pardon"),
+        given(true, *phrases) { putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_SEGMENTED_SESSION) },
+    )
+
+    @Test
+    fun wordsAskedWithTheirTimesStayTheWordsSaid() = assertEquals(
+        listOf(phrases.joinToString(" ")),
+        given(true, *phrases) { putExtra(RecognizerIntent.EXTRA_REQUEST_WORD_TIMING, true) },
+    )
 
     @Test
     fun aFailedMicrophoneIsAnAudioError() {

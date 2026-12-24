@@ -8,9 +8,11 @@ import androidx.lifecycle.viewModelScope
 import com.yaz.language.core.VoiceSpeech
 import com.yaz.language.core.voice.Dictation
 import com.yaz.language.core.voice.PcmSource
+import com.yaz.language.data.settings.SettingsStore
 import com.yaz.language.feature.home.Heard
 import com.yaz.language.feature.home.Phase
 import com.yaz.language.feature.home.noteFor
+import com.yaz.language.punctuation.SpokenTranscript
 import com.yaz.language.recognition.Extras
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,7 +59,7 @@ enum class Problem { MICROPHONE, ENGINE }
  * https://github.com/soupslurpr/Transcribro/blob/main/app/src/main/kotlin/dev/soupslurpr/transcribro/ui/action_recognize_speech/SpeechRecognizerViewModel.kt).
  * Dictation is used on the main thread, as its notes say.
  */
-class RecognizeViewModel(context: Context, private val speech: VoiceSpeech) : ViewModel() {
+class RecognizeViewModel(context: Context, private val speech: VoiceSpeech, private val store: SettingsStore) : ViewModel() {
 
     private val dictation = Dictation(context.applicationContext)
     private val _heard = MutableStateFlow(Heard())
@@ -73,11 +75,23 @@ class RecognizeViewModel(context: Context, private val speech: VoiceSpeech) : Vi
     /** Whether words of a listening that was cut are on the panel: a silence after them sends them too. */
     private var kept = false
 
+    /** This listening's words with their marks said by name, null while the setting is off. */
+    private var spoken: SpokenTranscript? = null
+
     private val listener = object : Dictation.Listener {
         override fun partial(text: String) = _heard.update { it.copy(partial = text) }
 
-        override fun committed(text: String) = _heard.update {
-            it.copy(committed = if (it.committed.isBlank()) text else it.committed + " " + text, partial = "")
+        override fun committed(text: String) {
+            val spoken = spoken
+            spoken?.commit(text)
+            _heard.update {
+                val committed = when {
+                    spoken != null -> spoken.text()
+                    it.committed.isBlank() -> text
+                    else -> it.committed + " " + text
+                }
+                it.copy(committed = committed, partial = "")
+            }
         }
 
         override fun stopped(why: Dictation.Why) {
@@ -111,6 +125,8 @@ class RecognizeViewModel(context: Context, private val speech: VoiceSpeech) : Vi
         _problem.value = null
         val words = _heard.value.committed
         kept = words.isNotBlank()
+        // The words already on the panel are not taken away by a command of the new listening
+        spoken = if (store.current.spokenPunctuation) SpokenTranscript(words, asked.language.language) else null
         _heard.value = Heard(phase = Phase.STARTING, committed = words)
         starting = viewModelScope.launch {
             val engine = if (asked.sound != null) Dictation.Engine.WHISPER else speech.engine(asked.language)

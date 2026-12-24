@@ -43,6 +43,8 @@ data class Settings(
     val imeAutoSend: Boolean = false,
     /** Voice keyboard: the previous keyboard comes back when listening ends. */
     val imeSwitchBack: Boolean = true,
+    /** Dictation: the marks said by their name are written, and a phrase that is a command is carried out. */
+    val spokenPunctuation: Boolean = false,
     /** Left-handed: the button rows of the app, its panels and the voice keyboard are laid the other way round. */
     val leftHanded: Boolean = false
 )

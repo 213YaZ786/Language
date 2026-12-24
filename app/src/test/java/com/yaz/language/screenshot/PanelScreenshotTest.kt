@@ -13,10 +13,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.FontScale
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.yaz.language.core.VoiceSpeech
 import com.yaz.language.core.voice.Dictation
+import com.yaz.language.core.voice.Whisper
 import com.yaz.language.data.settings.SettingsStore
 import com.yaz.language.feature.home.Heard
 import com.yaz.language.feature.home.PICK_NONE
@@ -33,6 +36,7 @@ import com.yaz.language.processtext.Ui
 import com.yaz.language.recognize.Asked
 import com.yaz.language.recognize.Problem
 import com.yaz.language.recognize.RecognizePanel
+import com.yaz.language.share.TimedSegment
 import com.yaz.language.share.Transcript
 import com.yaz.language.share.TranscribeViewModel
 import com.yaz.language.share.TranscriptScreen
@@ -231,9 +235,43 @@ class PanelScreenshotTest : ScreenshotBase() {
         Words(Transcript(Transcript.Step.WRITING, text = done.source.repeat(12), durationMs = 720_000, positionMs = 150_000))
     }
 
+    // Its words came with their times: the third button stands
+    private val timed = Transcript(
+        Transcript.Step.DONE, text = done.source, durationMs = 8_000, positionMs = 8_000,
+        segments = listOf(TimedSegment(0, 8_000, done.source, listOf(Whisper.Word(done.source, 0, 8_000)))),
+        name = "Interview.m4a",
+    )
+
     @Test
-    fun transcriptDone() = capture("transcript_done", frame = { Ground(it) }) {
-        Words(Transcript(Transcript.Step.DONE, text = done.source, durationMs = 8_000, positionMs = 8_000))
+    fun transcriptDone() = capture("transcript_done", frame = { Ground(it) }) { Words(timed) }
+
+    // The words finished in the largest font, on a narrow phone, their formats and a file refused, from the cases above
+    // https://raw.githubusercontent.com/213YaZ786/Language/main/app/src/test/java/com/yaz/language/screenshot/PanelScreenshotTest.kt#PanelScreenshotTest
+    @Test
+    fun transcriptDoneHugeFont() = capture("transcript_done_huge_font", screens = phone, frame = { Ground(it) }) {
+        DeviceConfigurationOverride(DeviceConfigurationOverride.FontScale(2f)) { Words(timed) }
+    }
+
+    @Test
+    fun transcriptDoneNarrow() = capture("transcript_done_narrow", screens = listOf("phone320" to "w320dp-h640dp-420dpi"), frame = { Ground(it) }) {
+        Words(timed)
+    }
+
+    // Both at once, the hardest place for the three buttons
+    @Test
+    fun transcriptDoneNarrowHugeFont() = capture("transcript_done_narrow_huge_font", screens = listOf("phone320" to "w320dp-h640dp-420dpi"), frame = { Ground(it) }) {
+        DeviceConfigurationOverride(DeviceConfigurationOverride.FontScale(2f)) { Words(timed) }
+    }
+
+    @Test
+    fun transcriptFormats() = capture("transcript_formats", window = true, screens = phone, frame = { Ground(it) }, interact = {
+        compose.onNodeWithText("Subtitles").performClick()
+        compose.waitForIdle()
+    }) { Words(timed) }
+
+    @Test
+    fun transcriptNotSaved() = capture("transcript_not_saved", screens = phone, frame = { Ground(it) }) {
+        Words(timed.copy(save = Transcript.SaveResult.FAILED))
     }
 
     // A sound that cannot be read, from the case above

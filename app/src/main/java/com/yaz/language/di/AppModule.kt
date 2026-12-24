@@ -32,7 +32,7 @@ val appModule = module {
     viewModel { HomeViewModel(androidContext(), get()) }
     viewModel { TranslateViewModel(get(), get(), get(), get()) }
     viewModel { ModelsViewModel(get(), get(), get()) }
-    viewModel { RecognizeViewModel(androidContext(), get()) }
+    viewModel { RecognizeViewModel(androidContext(), get(), get()) }
     viewModel { TranscribeViewModel(androidContext(), get()) }
 
     // Translation core, ported from offline-translator (DavidVentura/offline-translator v0.8.7,

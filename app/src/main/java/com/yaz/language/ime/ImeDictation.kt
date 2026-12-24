@@ -11,6 +11,10 @@ import com.yaz.language.data.settings.SettingsStore
 import com.yaz.language.feature.home.Heard
 import com.yaz.language.feature.home.Phase
 import com.yaz.language.feature.home.noteFor
+import com.yaz.language.punctuation.Command
+import com.yaz.language.punctuation.SpokenCommands
+import com.yaz.language.punctuation.SpokenPunctuation
+import com.yaz.language.punctuation.SpokenTranscript
 import com.yaz.language.recognize.Problem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -66,6 +70,12 @@ class ImeDictation(
     /** Words may still arrive (a tap on stop lets the last phrase be written out first). */
     private var accepting = false
     private var wrote = false
+
+    /** What this dictation wrote, phrase by phrase, for "scratch that". */
+    private val written = mutableListOf<String>()
+
+    /** The language spoken (a code such as "fr"): the one asked for, else the one heard; empty while not known. */
+    private var spoken = ""
 
     /** The keyboard was put away over a field that stays: the words still held are written, nothing is sent. */
     private var hidden = false
@@ -155,6 +165,8 @@ class ImeDictation(
             val silence = if (store.current.imeAutoStop) Dictation.SILENCE_MS else NO_AUTO_STOP_MS
             accepting = true
             wrote = false
+            written.clear()
+            spoken = language.language
             _state.update { it.copy(heard = it.heard.copy(phase = Phase.LISTENING, whisper = engine == Dictation.Engine.WHISPER)) }
             if (!dictation.start(engine, language, speech.model.file, this@ImeDictation, source = sound?.invoke(), silenceMs = silence, prompt = prompt, shortContext = speech.model.pin.shortContext)) {
                 accepting = false
@@ -188,9 +200,73 @@ class ImeDictation(
     override fun committed(text: String) {
         if (!accepting) return
         val ic = connection() ?: return
-        val words = fit(ic, text)
+        if (!store.current.spokenPunctuation) return write(ic, fit(ic, text))
+        when (val command = SpokenCommands.command(text, spoken)) {
+            null -> {
+                val said = SpokenPunctuation.format(text, spoken)
+                // The breaks a phrase ends on ("point à la ligne") stay: Insertion trims what it is given
+                write(ic, fit(ic, said) + said.takeLastWhile { it == '\n' })
+            }
+            is Command.Break -> write(ic, command.lines)
+            is Command.Mark -> mark(ic, command.mark)
+            Command.ScratchThat -> scratchThat(ic)
+        }
+    }
+
+    // The language heard, once whisper found it by itself
+    override fun language(code: String) {
+        spoken = code
+    }
+
+    private fun write(ic: InputConnection, words: String) {
         ic.commitText(words, 1)
+        if (words.isNotEmpty()) written += words
         if (words.isNotBlank()) wrote = true
+    }
+
+    /**
+     * A mark said alone, against the word before it: the spaces between go, and the stop the engine itself put at the
+     * end of the last phrase, never one the user typed. Nothing at the start of a line, as the commands' own render
+     * https://raw.githubusercontent.com/overpolish/screenwide/HEAD/src-tauri/crates/dictation/src/commands/render.rs#L116-L125
+     */
+    private fun mark(ic: InputConnection, mark: Char) {
+        val last = written.lastOrNull().orEmpty()
+        val text = ic.getTextBeforeCursor(last.length + MARK_REACH, 0)?.toString().orEmpty()
+        val ours = last.isNotEmpty() && text.endsWith(last)
+        val kept = if (ours) text.dropLast(last.length) + last.trimEnd { it == ' ' || it in SpokenTranscript.MARKS } else text
+        val word = kept.trimEnd(' ')
+        if (word.isEmpty() || word.endsWith('\n')) return
+        val gone = text.length - word.length
+        batch(ic) {
+            ic.deleteSurroundingText(gone, 0)
+            if (ours) {
+                written.removeAt(written.lastIndex)
+                last.dropLast(gone).takeIf { it.isNotEmpty() }?.let { written += it }
+            }
+            write(ic, mark.toString())
+        }
+    }
+
+    /**
+     * Takes the last phrase written away, only while the text before the cursor still ends with it: the user's own
+     * words are never touched. One batch, as marmalade's keyboard writes its commands
+     * https://raw.githubusercontent.com/maxwhipw/marmalade-stt-android/HEAD/app/src/main/java/app/marmalade/stt/ime/ImeTextWriter.kt#batch
+     */
+    private fun scratchThat(ic: InputConnection) {
+        val last = written.lastOrNull() ?: return
+        if (ic.getTextBeforeCursor(last.length, 0)?.toString() != last) return
+        batch(ic) { ic.deleteSurroundingText(last.length, 0) }
+        written.removeAt(written.lastIndex)
+        wrote = written.any { it.isNotBlank() }
+    }
+
+    private inline fun batch(ic: InputConnection, edits: () -> Unit) {
+        ic.beginBatchEdit()
+        try {
+            edits()
+        } finally {
+            ic.endBatchEdit()
+        }
     }
 
     override fun stopped(why: Dictation.Why) {
@@ -236,5 +312,7 @@ class ImeDictation(
         /** Silence never ends the dictation: ten minutes, and the user ends it with the mic. */
         private const val NO_AUTO_STOP_MS = 10 * 60 * 1000L
         private const val BUSY_POLL_MS = 50L
+        /** How far before the last phrase a mark looks for the word it goes against, past the spaces between. */
+        private const val MARK_REACH = 32
     }
 }

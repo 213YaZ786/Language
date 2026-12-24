@@ -145,6 +145,11 @@ internal fun SettingsContent(
                 id = "switchBack", name = stringResource(R.string.ime_switch_back_name), title = stringResource(R.string.ime_switch_back_title),
                 icon = AppIcons.Keyboard, summary = stringResource(R.string.ime_switch_back_summary),
                 checked = settings.imeSwitchBack, onChange = { on -> onChange { it.copy(imeSwitchBack = on) } }
+            ),
+            SettingsSwitchTile(
+                id = "spokenPunctuation", name = stringResource(R.string.spoken_punctuation), title = stringResource(R.string.spoken_punctuation),
+                icon = AppIcons.Mic, summary = stringResource(R.string.spoken_punctuation_summary),
+                checked = settings.spokenPunctuation, onChange = { on -> onChange { it.copy(spokenPunctuation = on) } }
             )
         ),
         APPEARANCE.id to listOf(

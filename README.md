@@ -6,6 +6,11 @@ Speech recognition and translation for Android, on the phone. No account, no tra
   language, else with Whisper (Base or Small), fetched once when you ask.
 - Translates text between 58 languages, on the phone, each language fetched
   when you ask.
+- Writes out a sound shared to it, and saves its words as subtitles (SRT or
+  WebVTT).
+- Spoken punctuation, off until you turn it on: "comma", "new line" and
+  "scratch that" do what they say, in English, French, Spanish, German, Italian
+  and Portuguese.
 - Try it in the app: words appear as you speak; Copy, Share, Clear.
 - Set it as the phone's voice input in Android's settings.
 - Nothing runs in the background. The microphone is open only while you
@@ -31,6 +36,17 @@ screenshots then.
   Base and Small models tuned for a short audio context.
 - [Joplin](https://github.com/laurent22/joplin) (AGPL-3.0-or-later), the short
   audio context given to whisper (WhisperSession.cpp).
+- [Anti-Vocale](https://github.com/RisorseArtificiali/anti-vocale) (Apache
+  License 2.0), the subtitle files; whisper.cpp, their long phrases cut.
+- [Hex](https://github.com/anomalyco/hex) by Christopher Langton (MIT), the
+  punctuation said by name (SpokenPunctuation.kt).
+- [Screenwide](https://github.com/overpolish/screenwide) by overpolish
+  (GPL-3.0-or-later), the spoken commands (SpokenCommands.kt,
+  SpokenTranscript.kt).
+- [Marmalade STT](https://github.com/maxwhipw/marmalade-stt-android) (Apache
+  License 2.0), the voice keyboard's grouped edits.
+- [NotallyX](https://github.com/PhilKes/NotallyX) (GPL-3.0), the name of a
+  shared file.
 - [Silero VAD](https://github.com/snakers4/silero-vad) (MIT), the voice
   detector.
 - Android Open Source Project (Apache License 2.0).
@@ -66,3 +82,27 @@ Transcribro's notice:
     WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
     ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
     OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+Hex's notice:
+
+    MIT License
+
+    Copyright (c) 2026 Christopher Langton
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.

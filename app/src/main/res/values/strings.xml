@@ -101,6 +101,8 @@
     <string name="ime_switch_back_name">Previous keyboard</string>
     <string name="ime_switch_back_title">Auto-switch to the previous keyboard</string>
     <string name="ime_switch_back_summary">Go back to it when listening ends</string>
+    <string name="spoken_punctuation">Spoken punctuation</string>
+    <string name="spoken_punctuation_summary">Comma, new line, scratch that</string>
     <string name="guide">Guide</string>
     <string name="guide_value">Show again</string>
     <string name="guide_summary">Welcome pages</string>
