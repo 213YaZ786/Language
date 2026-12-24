@@ -123,7 +123,7 @@ class PanelSemanticsTest {
         draw {
             PanelSheet(
                 shown = MutableTransitionState(true),
-                state = Ui.Done("French", "English", "en", "Hello", "Bonjour"),
+                state = Ui.Done("English", "en", "Hello", "Bonjour"),
                 note = null,
                 clipped = true,
                 canReplace = true,

@@ -54,12 +54,12 @@ object TranslateGuards {
     }
 
     /**
-     * Replace is offered only for a selection the caller lets change: ACTION_PROCESS_TEXT with
+     * Replace is offered only for a text the caller lets change: ACTION_PROCESS_TEXT or ACTION_TRANSLATE with
      * EXTRA_PROCESS_TEXT_READONLY false. A missing extra counts as read only, as offline-translator's
-     * ProcessTextActivity reads it (getBooleanExtra(..., true)).
+     * ProcessTextActivity reads it for both (getBooleanExtra(..., true)).
      */
     fun canReplace(action: String?, readOnlyExtra: Boolean): Boolean =
-        action == Intent.ACTION_PROCESS_TEXT && !readOnlyExtra
+        (action == Intent.ACTION_PROCESS_TEXT || action == Intent.ACTION_TRANSLATE) && !readOnlyExtra
 
     /**
      * The target language: the first of [preferred] (the phone's language, then English) that the phone can translate

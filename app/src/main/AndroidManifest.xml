@@ -109,9 +109,10 @@
             </intent-filter>
         </activity>
 
-        <!-- "Translate" in the text selection of any app (PROCESS_TEXT) and text shared in (SEND), as a glass panel over
-             the app, after offline-translator's ProcessTextActivity (manifest lines 58-80): its TRANSLATE, OPEN_POPUP,
-             image and document entries are not taken. -->
+        <!-- "Translate" in the text selection of any app (PROCESS_TEXT), text shared in (SEND) and another app's request
+             to translate (TRANSLATE, its text in EXTRA_TEXT, no data), as a glass panel over the app, after
+             offline-translator's ProcessTextActivity: its OPEN_POPUP, image and document entries are not taken.
+             https://raw.githubusercontent.com/DavidVentura/offline-translator/v0.8.8/app/src/main/AndroidManifest.xml#L58-L95 -->
         <!-- Its own task affinity (offline-translator 0.8.8): a launcher that adds FLAG_ACTIVITY_NEW_TASK would
              otherwise put the panel in the app's task and bring the main screen up behind it. -->
         <activity
@@ -135,6 +136,10 @@
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.TRANSLATE" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
 

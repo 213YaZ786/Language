@@ -53,6 +53,7 @@ class ImeDictationTest {
     }
 
     private val field = Field(app)
+    private var switchedBack = 0
     private lateinit var speech: VoiceSpeech
     private lateinit var store: SettingsStore
 
@@ -68,7 +69,7 @@ class ImeDictationTest {
     fun tearDown() = scope.cancel()
 
     private fun keyboard(dictation: Dictation = Dictation(app)): ImeDictation {
-        val ime = ImeDictation(app, speech, store, scope, { field }, {}, dictation)
+        val ime = ImeDictation(app, speech, store, scope, { field }, { switchedBack++ }, dictation)
         ime.fieldStarted(
             EditorInfo().apply {
                 inputType = InputType.TYPE_CLASS_TEXT
@@ -132,6 +133,30 @@ class ImeDictationTest {
         recognizer.triggerOnResults(heard("bye"))
         idle()
         assertEquals("", field.text)
+    }
+
+    // The panel's Cancel, while it listens then while it writes out: the words held are dropped, the keyboard stays even
+    // where a dictation ended would bring the previous one back; the recognizer triggered as in
+    // https://github.com/robolectric/robolectric/blob/master/robolectric/src/test/java/org/robolectric/shadows/ShadowSpeechRecognizerTest.java
+    @Test
+    fun aCancelWritesNothingAndKeepsTheKeyboard() {
+        store.update { it.copy(imeSwitchBack = true, imeAutoSend = true) }
+        val ime = keyboard()
+        for (writingOut in listOf(false, true)) {
+            ime.mic()
+            val recognizer = listeningRecognizer()
+            recognizer.triggerOnPartialResults(heard("not this"))
+            idle()
+            if (writingOut) ime.mic()
+            ime.stop(flush = false)
+            assertEquals(Phase.IDLE, ime.state.value.heard.phase)
+            assertEquals(null, ime.state.value.heard.note)
+            recognizer.triggerOnResults(heard("not this"))
+            idle()
+            assertEquals("", field.text)
+            assertEquals(emptyList<Int>(), field.actions)
+            assertEquals(0, switchedBack)
+        }
     }
 
     @Test

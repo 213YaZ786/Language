@@ -16,12 +16,18 @@ import androidx.compose.ui.test.FontScale
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.yaz.language.core.VoiceSpeech
+import com.yaz.language.core.voice.Dictation
 import com.yaz.language.data.settings.SettingsStore
 import com.yaz.language.feature.home.Heard
+import com.yaz.language.feature.home.PICK_NONE
+import com.yaz.language.feature.home.PICK_SOURCE
+import com.yaz.language.feature.home.PICK_TARGET
 import com.yaz.language.feature.home.Phase
+import com.yaz.language.feature.home.noteFor
 import com.yaz.language.ime.ImeState
 import com.yaz.language.ime.PanelKeys
 import com.yaz.language.ime.VoicePanel
+import com.yaz.language.processtext.PanelLanguages
 import com.yaz.language.processtext.PanelSheet
 import com.yaz.language.processtext.Ui
 import com.yaz.language.recognize.Asked
@@ -30,6 +36,8 @@ import com.yaz.language.recognize.RecognizePanel
 import com.yaz.language.share.Transcript
 import com.yaz.language.share.TranscribeViewModel
 import com.yaz.language.share.TranscriptScreen
+import com.yaz.language.translate.Language
+import com.yaz.language.translate.Script
 import com.yaz.language.ui.glass.LocalGlass
 import com.yaz.language.ui.glass.rememberGlassLook
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,16 +60,31 @@ import java.util.Locale
 class PanelScreenshotTest : ScreenshotBase() {
 
     private val done = Ui.Done(
-        from = "French", to = "English", toCode = "en",
+        to = "English", toCode = "en",
         translated = "Hello, how are you? I would like a table for two, please.",
         source = "Bonjour, comment allez-vous ? Je voudrais une table pour deux, s'il vous plaît."
     )
 
+    private val english = Language("en", "English", "English", Script.LATIN)
+    private val french = Language("fr", "French", "French", Script.LATIN)
+    private val german = Language("de", "German", "German", Script.LATIN)
+    private val arabic = Language("ar", "Arabic", "Arabic", Script.ARABIC)
+
+    // French found in the text, English and German on the phone beside it
+    private val pills = PanelLanguages(
+        source = null, detected = french, to = english,
+        fromLanguages = listOf(english, french, german), toLanguages = listOf(english, german)
+    )
+
     // Shown from the first frame: the slide in is the activity's, not the content's.
     @Composable
-    private fun Panel(state: Ui, clipped: Boolean = false, canReplace: Boolean = false) = PanelSheet(
-        shown = MutableTransitionState(true), state = state, note = null, clipped = clipped, canReplace = canReplace,
-        onCopy = {}, onReplace = {}, onShare = {}, onListen = {}, onOpen = {}, onRetry = {}, onCancel = {}
+    private fun Panel(
+        state: Ui, clipped: Boolean = false, canReplace: Boolean = false, note: String? = null,
+        languages: PanelLanguages? = pills, picker: Int = PICK_NONE
+    ) = PanelSheet(
+        shown = MutableTransitionState(true), state = state, note = note, clipped = clipped, canReplace = canReplace,
+        onCopy = {}, onReplace = {}, onShare = {}, onListen = {}, onOpen = {}, onRetry = {}, onCancel = {},
+        languages = languages, picker = picker
     )
 
     // Each sheet's look as its activity gives it (ProcessTextActivity.Panel, RecognizeActivity.Panel): non quiet glass
@@ -78,13 +101,50 @@ class PanelScreenshotTest : ScreenshotBase() {
     fun cutAtTheCap() = capture("panel_cut_at_cap", frame = sheet) { Panel(done, clipped = true) }
 
     @Test
-    fun languageToGet() = capture("panel_language_to_get", frame = sheet) { Panel(Ui.Missing("Arabic", "ar")) }
+    fun languageToGet() = capture("panel_language_to_get", frame = sheet) {
+        Panel(Ui.Missing("Arabic", "ar"), languages = pills.copy(detected = arabic))
+    }
 
     @Test
-    fun notRecognised() = capture("panel_not_recognised", frame = sheet) { Panel(Ui.NotRecognised) }
+    fun notRecognised() = capture("panel_not_recognised", frame = sheet) {
+        Panel(Ui.NotRecognised, languages = pills.copy(detected = null, toLanguages = listOf(english, french, german)))
+    }
 
     @Test
     fun failed() = capture("panel_failed", frame = sheet) { Panel(Ui.Failed) }
+
+    // The panel's other states, from the cases above
+    // https://raw.githubusercontent.com/213YaZ786/Language/main/app/src/test/java/com/yaz/language/screenshot/PanelScreenshotTest.kt#PanelScreenshotTest
+    private val phone = listOf("phone" to "w411dp-h914dp-420dpi")
+
+    @Test
+    fun translatedAgain() = capture("panel_translated_again", screens = phone, frame = sheet) {
+        Panel(Ui.Working(done), canReplace = true, languages = pills.copy(source = german, detected = null))
+    }
+
+    @Test
+    fun copied() = capture("panel_copied", screens = phone, frame = sheet) { Panel(done, canReplace = true, note = "Copied") }
+
+    @Test
+    fun sourceList() = capture("panel_source_list", window = true, screens = phone, frame = sheet) { Panel(done, picker = PICK_SOURCE) }
+
+    @Test
+    fun targetList() = capture("panel_target_list", window = true, screens = phone, frame = sheet) { Panel(done, picker = PICK_TARGET) }
+
+    @Test
+    fun translatedHugeFont() = capture("panel_huge_font", screens = phone, frame = sheet) {
+        DeviceConfigurationOverride(DeviceConfigurationOverride.FontScale(2f)) { Panel(done, canReplace = true) }
+    }
+
+    @Test
+    fun translatedNarrow() = capture("panel_narrow", screens = listOf("phone320" to "w320dp-h640dp-420dpi"), frame = sheet) {
+        Panel(done, canReplace = true)
+    }
+
+    @Test
+    fun translatedRightToLeft() = capture("panel_rtl", screens = listOf("phone" to "ar-ldrtl-w411dp-h914dp-420dpi"), frame = sheet) {
+        Panel(done, canReplace = true, languages = pills.copy(source = arabic, detected = null))
+    }
 
     // The dictation sheet, the voice keyboard and a shared sound's words, one picture of each state, as Now in
     // Android's topAppBar_multipleThemes draws a component
@@ -121,13 +181,36 @@ class PanelScreenshotTest : ScreenshotBase() {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { content() }
     }
 
-    private val keys = PanelKeys({}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+    private val keys = PanelKeys({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
 
     @Test
     fun voiceKeyboardListening() = capture("voice_listening", frame = foot) { VoicePanel(ImeState(heard = heard), keys) }
 
     @Test
     fun voiceKeyboardNoEngine() = capture("voice_no_engine", frame = foot) { VoicePanel(ImeState(problem = Problem.ENGINE), keys) }
+
+    // Every state of the voice keyboard as it is, on the two devices and at 360 dp, then in the largest font
+    // https://raw.githubusercontent.com/213YaZ786/Language/main/app/src/test/java/com/yaz/language/screenshot/PanelScreenshotTest.kt#recognizeHugeFont
+    // not ported: recognizeHugeFont (in PanelScreenshotTest.kt#recognizeHugeFont)
+    private fun voiceKeyboard(name: String, state: ImeState) {
+        capture(
+            "voice_keyboard_$name",
+            screens = listOf("phone" to "w411dp-h914dp-420dpi", "tablet" to "w1280dp-h800dp-320dpi", "phone360" to "w360dp-h640dp-420dpi"),
+            frame = foot
+        ) { VoicePanel(state, keys) }
+        capture("voice_keyboard_${name}_huge_font", screens = phone, frame = foot) {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.FontScale(2f)) { VoicePanel(state, keys) }
+        }
+    }
+
+    @Test
+    fun voiceKeyboardStates() {
+        voiceKeyboard("idle", ImeState())
+        voiceKeyboard("listening", ImeState(heard = heard.copy(level = 6f)))
+        voiceKeyboard("writing_out", ImeState(heard = heard.copy(phase = Phase.STOPPING)))
+        voiceKeyboard("microphone_refused", ImeState(heard = Heard(note = noteFor(Dictation.Why.NO_MICROPHONE_RIGHT)), problem = Problem.MICROPHONE))
+        voiceKeyboard("password", ImeState(password = true))
+    }
 
     // The screen's own model, its state set as the writing would
     @Composable
@@ -152,4 +235,9 @@ class PanelScreenshotTest : ScreenshotBase() {
     fun transcriptDone() = capture("transcript_done", frame = { Ground(it) }) {
         Words(Transcript(Transcript.Step.DONE, text = done.source, durationMs = 8_000, positionMs = 8_000))
     }
+
+    // A sound that cannot be read, from the case above
+    // https://raw.githubusercontent.com/213YaZ786/Language/main/app/src/test/java/com/yaz/language/screenshot/PanelScreenshotTest.kt#PanelScreenshotTest
+    @Test
+    fun transcriptFailed() = capture("transcript_failed", frame = { Ground(it) }) { Words(Transcript(Transcript.Step.UNREADABLE)) }
 }

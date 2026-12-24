@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -26,6 +27,13 @@ data class LanguageRow(
     val bytes: Long,
     val status: DownloadStatus?
 )
+
+/**
+ * The files installed languages have lost: their size and where getting them back stands (RepairCard's totalBytes and
+ * isDownloading)
+ * https://raw.githubusercontent.com/DavidVentura/offline-translator/v0.8.8/app/src/main/java/dev/davidv/translator/ui/screens/LanguageAssetManagerScreen.kt#L789-L795
+ */
+data class RepairRow(val bytes: Long, val status: DownloadStatus?)
 
 /**
  * The Models screen's languages, after offline-translator's language manager (v0.8.7, commit
@@ -63,9 +71,33 @@ class ModelsViewModel(
                 )
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    /**
+     * What installed languages lack on the disk, null while nothing is missing: planned off the main thread each time
+     * the catalogue changes (a refresh, an install, a delete), as offline-translator's language manager plans it on
+     * its catalogue (repairPlanSize)
+     * https://raw.githubusercontent.com/DavidVentura/offline-translator/v0.8.8/app/src/main/java/dev/davidv/translator/ui/screens/LanguageAssetManagerScreen.kt#L706-L714
+     */
+    val repair: StateFlow<RepairRow?> =
+        combine(
+            states.catalog.map { catalog -> catalog.planRepair().takeIf { it.tasks.isNotEmpty() }?.totalSize?.toLong() ?: 0L },
+            downloads.state
+        ) { repairPlanSize, runs ->
+            if (repairPlanSize > 0L) RepairRow(repairPlanSize, runs[DownloadId.Repair]) else null
+        }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     init {
         states.refreshLanguageAvailability()
     }
+
+    /**
+     * Gets the missing files, on the tap alone; refused here while the Network switch is off, as [get] (onRepair)
+     * https://raw.githubusercontent.com/DavidVentura/offline-translator/v0.8.8/app/src/main/java/dev/davidv/translator/ui/screens/LanguageAssetManagerScreen.kt#L789-L795
+     */
+    fun repair() {
+        if (store.current.networkAllowed) downloads.enqueue(DownloadRequest.Repair)
+    }
+
+    fun cancelRepair() = downloads.cancel(DownloadId.Repair)
 
     /** Starts the download; refused here while the Network switch is off (DownloadManager refuses too). */
     fun get(language: Language) {

@@ -84,7 +84,7 @@ class WelcomeScreenshotTest : ScreenshotBase() {
     @Test
     fun leftHandedMovesAButtonToTheOtherSide() {
         var leftHanded by mutableStateOf(false)
-        val keys = PanelKeys({}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+        val keys = PanelKeys({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
         compose.setContent {
             AppTheme { CompositionLocalProvider(LocalLeftHanded provides leftHanded) { VoicePanel(ImeState(), keys) } }
         }

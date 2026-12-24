@@ -75,6 +75,8 @@ class VoiceInputService : InputMethodService() {
                             onReturn = { onField { FieldKeys.returnKey(it, currentInputEditorInfo) } },
                             onClearUnselected = { onField(FieldKeys::clearUnselected) },
                             onProblem = ::openProblem,
+                            // Transcribro's "Cancel Recognition": what is held is dropped, the keyboard stays
+                            onCancel = { dictation.stop(flush = false) },
                         )
                     )
                 }

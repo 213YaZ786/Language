@@ -3,6 +3,8 @@ package com.yaz.language.ime
 import android.view.ViewConfiguration
 import android.view.inputmethod.EditorInfo
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -19,9 +21,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Icon
@@ -48,6 +53,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.yaz.language.R
 import com.yaz.language.feature.home.MicButton
 import com.yaz.language.feature.thumbArrangement
 import com.yaz.language.feature.home.Phase
@@ -55,6 +61,7 @@ import com.yaz.language.recognize.Problem
 import com.yaz.language.ui.component.BoldButton
 import com.yaz.language.ui.component.BoldIconButton
 import com.yaz.language.ui.component.PageGutter
+import com.yaz.language.ui.component.QuietButton
 import com.yaz.language.ui.component.rememberHaptics
 import com.yaz.language.ui.glass.LocalGlass
 import com.yaz.language.ui.glass.glassGround
@@ -77,13 +84,21 @@ class PanelKeys(
     val onClearUnselected: () -> Unit,
     /** The button of a problem: Language opens, where the microphone or the engine is settled. */
     val onProblem: () -> Unit,
+    /** The dictation dropped, nothing written, the keyboard staying. */
+    val onCancel: () -> Unit,
 )
+
+/** The panel's height at rest as while it listens: the top keys, the middle's button and the mic at its full swell. */
+private val PanelMinHeight = 248.dp
+
+/** The mic at the loudest voice. */
+private const val FULL_SWELL = 1.15f
 
 /**
  * The voice keyboard's panel: the mic big in the middle, swelling with the voice as HomeScreen's try zone does, round
  * glass keys around it (Transcribro's VoiceInput keys: settings, previous keyboard, undo, redo, backspace, the editor's
  * action, return, "Clear Unselected"), a line for where it stands. An input window has nothing behind it to blur, so the
- * panel paints the ground as AppSurface does (glassGround). Height 220 dp, 560 dp wide at most and centred on a tablet,
+ * panel paints the ground as AppSurface does (glassGround). Height 248 dp, 560 dp wide at most and centred on a tablet,
  * above the navigation bar. The theme and glass wrapper is AppSurface's (without its activity bars).
  */
 @Composable
@@ -99,15 +114,15 @@ fun VoicePanel(state: ImeState, keys: PanelKeys) {
                     .windowInsetsPadding(WindowInsets.navigationBars),
                 contentAlignment = Alignment.TopCenter
             ) {
-                // 220 dp is a minimum, not a fixed height: an input window may grow with a longer language or the 200 %
-                // font, up to half the screen (heightIn, https://developer.android.com/develop/ui/compose/layouts/size);
-                // beyond that the keys scroll up and down inside it, never sideways.
-                val most = maxOf(220, LocalConfiguration.current.screenHeightDp / 2).dp
+                // A minimum, not a fixed height: an input window may grow with a longer language or the 200 % font, up to
+                // half the screen (heightIn, https://developer.android.com/develop/ui/compose/layouts/size); beyond that
+                // the keys scroll up and down inside it, never sideways.
+                val most = maxOf(PanelMinHeight, (LocalConfiguration.current.screenHeightDp / 2).dp)
                 Box(
                     Modifier
                         .widthIn(max = 560.dp)
                         .fillMaxWidth()
-                        .heightIn(min = 220.dp, max = most)
+                        .heightIn(min = PanelMinHeight, max = most)
                         .padding(horizontal = PageGutter, vertical = 12.dp)
                 ) {
                     if (state.password) PasswordPanel(keys) else Keys(state, keys)
@@ -124,7 +139,7 @@ private fun PasswordPanel(keys: PanelKeys) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 196.dp).verticalScroll(rememberScrollState())
+        modifier = Modifier.fillMaxWidth().heightIn(min = PanelMinHeight - 24.dp).verticalScroll(rememberScrollState())
     ) {
         Text(
             "No dictation in password fields",
@@ -153,10 +168,10 @@ private fun Keys(state: ImeState, keys: PanelKeys) {
     LaunchedEffect(heard.note) { if (heard.note != null) haptics.reject() }
 
     // Loudness 0 to 1 (Heard.loudness) swells the mic from 1.0 to 1.15, as the try zone's.
-    val target = if (listening) 1f + 0.15f * heard.loudness else 1f
+    val target = if (listening) 1f + (FULL_SWELL - 1f) * heard.loudness else 1f
     val swell by animateFloatAsState(target, MaterialTheme.motionScheme.fastSpatialSpec(), label = "swell")
 
-    Column(Modifier.fillMaxWidth().heightIn(min = 196.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.SpaceBetween) {
+    Column(Modifier.fillMaxWidth().heightIn(min = PanelMinHeight - 24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.SpaceBetween) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = thumbArrangement(), verticalAlignment = Alignment.CenterVertically) {
             Key(AppIcons.Settings, "Settings") { haptics.tick(); keys.onSettings() }
             Spacer(Modifier.size(8.dp))
@@ -184,9 +199,23 @@ private fun Keys(state: ImeState, keys: PanelKeys) {
         }
 
         val problem = state.problem
-        if (problem != null && heard.phase == Phase.IDLE) {
-            // 16 dp clear of the mic under it: no weight, which would hold the button to what 220 dp leaves
-            Box(Modifier.fillMaxWidth().padding(bottom = 16.dp), contentAlignment = Alignment.Center) {
+        // The middle keeps a button's height (its label's line and Material's 8 dp above and under it, 48 dp at least)
+        // while it is empty, so nothing moves when one comes or goes
+        val line = with(LocalDensity.current) { MaterialTheme.typography.labelLarge.lineHeight.toDp() }
+        Box(Modifier.fillMaxWidth().heightIn(min = maxOf(48.dp, line + 16.dp)), contentAlignment = Alignment.Center) {
+            // Transcribro's "Cancel Recognition", there only while there is something to cancel
+            // https://raw.githubusercontent.com/soupslurpr/Transcribro/main/app/src/main/kotlin/dev/soupslurpr/transcribro/ui/voiceinput/VoiceInput.kt#L519-L536
+            val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+            androidx.compose.animation.AnimatedVisibility(
+                visible = heard.phase != Phase.IDLE,
+                enter = fadeIn(effects),
+                exit = fadeOut(effects)
+            ) {
+                QuietButton(onClick = keys.onCancel) {
+                    Text(stringResource(R.string.cancel), textAlign = TextAlign.Center)
+                }
+            }
+            if (problem != null && heard.phase == Phase.IDLE) {
                 BoldButton(onClick = { haptics.tick(); keys.onProblem() }) {
                     Text(if (problem == Problem.MICROPHONE) "Allow the microphone" else "Choose an engine", textAlign = TextAlign.Center)
                 }
@@ -196,10 +225,13 @@ private fun Keys(state: ImeState, keys: PanelKeys) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = thumbArrangement(Arrangement.SpaceEvenly), verticalAlignment = Alignment.CenterVertically) {
             RepeatKey(AppIcons.Undo, "Undo") { keys.onUndo() }
             RepeatKey(AppIcons.Redo, "Redo") { keys.onRedo() }
-            Box(Modifier.size(IconButtonDefaults.largeContainerSize()), contentAlignment = Alignment.Center) {
+            // As high as the full swell: the scroll cuts what passes its top or foot. As wide as the mic at rest, or the
+            // five keys would not fit in 320 dp; nothing cuts it on the sides.
+            val mic = IconButtonDefaults.largeContainerSize()
+            Box(Modifier.width(mic.width).height(mic.height * FULL_SWELL), contentAlignment = Alignment.Center) {
                 MicButton(
                     onClick = { haptics.tick(); keys.onMic() },
-                    modifier = Modifier.size(IconButtonDefaults.largeContainerSize()).graphicsLayer { scaleX = swell; scaleY = swell }
+                    modifier = Modifier.size(mic).graphicsLayer { scaleX = swell; scaleY = swell }
                 ) {
                     Icon(
                         if (listening) AppIcons.Stop else AppIcons.Mic,

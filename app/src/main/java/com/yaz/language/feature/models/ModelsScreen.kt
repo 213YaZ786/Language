@@ -103,6 +103,7 @@ fun ModelsScreen(
     val speech: VoiceSpeech = koinInject()
     val settings by store.settings.collectAsState()
     val rows by viewModel.rows.collectAsState()
+    val repair by viewModel.repair.collectAsState()
     val mic = rememberMicrophone()
     val model = speech.model
     val system by model.system.collectAsState()
@@ -149,8 +150,11 @@ fun ModelsScreen(
             onGet = viewModel::get,
             onCancel = viewModel::cancel,
             onDelete = viewModel::delete,
-            onFocused = onFocused
-        )
+            onFocused = onFocused,
+            onRepair = viewModel::repair,
+            onCancelRepair = viewModel::cancelRepair
+        ),
+        repair = repair
     )
 }
 
@@ -183,7 +187,11 @@ internal class ModelsActions(
     val onGet: (Language) -> Unit = {},
     val onCancel: (Language) -> Unit = {},
     val onDelete: (Language) -> Unit = {},
-    val onFocused: () -> Unit = {}
+    val onFocused: () -> Unit = {},
+    // The repair's row (RepairCard's onRepair, and the Cancel a language's row has)
+    // https://raw.githubusercontent.com/DavidVentura/offline-translator/v0.8.8/app/src/main/java/dev/davidv/translator/ui/screens/LanguageAssetManagerScreen.kt#L789-L795
+    val onRepair: () -> Unit = {},
+    val onCancelRepair: () -> Unit = {}
 )
 
 /** The screen with its data given, so a test draws it with fixed data. */
@@ -193,7 +201,9 @@ internal fun ModelsContent(
     rows: List<LanguageRow>,
     networkAllowed: Boolean,
     focus: String?,
-    actions: ModelsActions
+    actions: ModelsActions,
+    /** The files installed languages have lost, null while none is missing. */
+    repair: RepairRow? = null
 ) {
     val context = LocalContext.current
     val haptics = rememberHaptics()
@@ -245,6 +255,14 @@ internal fun ModelsContent(
             }
 
             Section(stringResource(R.string.section_languages)) {
+                if (repair != null) {
+                    RepairCard(
+                        repair = repair,
+                        networkAllowed = networkAllowed,
+                        onRepair = { haptics.done(); if (networkAllowed) actions.onRepair() else actions.onSettings() },
+                        onCancel = { haptics.tick(); actions.onCancelRepair() }
+                    )
+                }
                 rows.forEach { row ->
                     val wanted = focus != null && row.language.code == focus
                     LanguageRowView(
@@ -403,33 +421,19 @@ private fun LanguageRowView(
     }
     val wash by animateFloatAsState(if (lit) 0.22f else 0f, MaterialTheme.motionScheme.slowEffectsSpec(), label = "wash")
 
-    ListItem(
-        headlineContent = { Text(row.language.localizedName(), color = MaterialTheme.colorScheme.onSurface) },
-        supportingContent = {
-            val error = (failed && networkAllowed) || (!row.installed && progress == null && !networkAllowed)
-            val summary = when {
-                english -> stringResource(R.string.english_pivot)
-                progress != null -> stringResource(R.string.getting_percent, (progress * 100).toInt())
-                failed && networkAllowed -> stringResource(R.string.could_not_get)
-                row.installed -> stringResource(R.string.on_the_phone_size, size)
-                !networkAllowed -> stringResource(R.string.network_off_row)
-                else -> size
-            }
-            // A language pack's download drawn as Material 3 Expressive's wavy line across the row, through this app's
-            // port of it, the percentage above it
-            // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/WavyProgressIndicator.kt#LinearWavyProgressIndicator
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(summary, color = if (error) LocalGlass.current?.errorTint ?: MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                AnimatedVisibility(
-                    visible = progress != null && !english,
-                    enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
-                    exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.defaultEffectsSpec())
-                ) {
-                    LinearWavyProgress(progress = { progress ?: 1f }, modifier = Modifier.fillMaxWidth())
-                }
-            }
+    DownloadRow(
+        title = row.language.localizedName(),
+        summary = when {
+            english -> stringResource(R.string.english_pivot)
+            progress != null -> stringResource(R.string.getting_percent, (progress * 100).toInt())
+            failed && networkAllowed -> stringResource(R.string.could_not_get)
+            row.installed -> stringResource(R.string.on_the_phone_size, size)
+            !networkAllowed -> stringResource(R.string.network_off_row)
+            else -> size
         },
-        trailingContent = if (english) null else ({
+        error = (failed && networkAllowed) || (!row.installed && progress == null && !networkAllowed),
+        progress = progress.takeIf { !english },
+        trailing = if (english) null else ({
             when {
                 progress != null -> QuietButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
                 row.installed -> QuietButton(onClick = onDelete) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
@@ -438,10 +442,81 @@ private fun LanguageRowView(
                 }
             }
         }),
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier
             .bringIntoViewRequester(requester)
             .background(MaterialTheme.colorScheme.primary.copy(alpha = wash), MaterialTheme.shapes.large)
+    )
+}
+
+/**
+ * Files the languages on the phone have lost, got again on a tap: offline-translator's RepairCard as one more row of the
+ * list, with the states a language's row has (its size, the progress with Cancel, Retry, or Settings with the Network
+ * switch off).
+ * https://raw.githubusercontent.com/DavidVentura/offline-translator/v0.8.8/app/src/main/java/dev/davidv/translator/ui/screens/LanguageAssetManagerScreen.kt#RepairCard
+ */
+@Composable
+private fun RepairCard(repair: RepairRow, networkAllowed: Boolean, onRepair: () -> Unit, onCancel: () -> Unit) {
+    val totalBytes = Formatter.formatShortFileSize(LocalContext.current, repair.bytes)
+    val progress = repair.status.inFlightProgress
+    val isDownloading = progress != null
+    val failed = repair.status is DownloadStatus.Failed
+    DownloadRow(
+        title = stringResource(R.string.files_missing),
+        summary = when {
+            progress != null -> stringResource(R.string.getting_percent, (progress * 100).toInt())
+            !networkAllowed -> stringResource(R.string.network_off_row)
+            failed -> stringResource(R.string.could_not_get)
+            else -> totalBytes
+        },
+        error = !isDownloading && (failed || !networkAllowed),
+        progress = progress,
+        trailing = {
+            if (isDownloading) {
+                QuietButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
+            } else {
+                BoldButton(onClick = onRepair) {
+                    Text(stringResource(if (!networkAllowed) R.string.settings else if (failed) R.string.retry else R.string.repair))
+                }
+            }
+        }
+    )
+}
+
+/**
+ * What a language's row and the repair's share, moved out of LanguageRowView unchanged: the name, the state in words,
+ * the download's line under it while [progress] is known, and the one action.
+ * https://raw.githubusercontent.com/213YaZ786/Language/main/app/src/main/java/com/yaz/language/feature/models/ModelsScreen.kt#LanguageRowView
+ * not ported: LanguageRowView (in ModelsScreen.kt#LanguageRowView)
+ */
+@Composable
+private fun DownloadRow(
+    title: String,
+    summary: String,
+    error: Boolean,
+    progress: Float?,
+    trailing: (@Composable () -> Unit)?,
+    modifier: Modifier = Modifier
+) {
+    ListItem(
+        headlineContent = { Text(title, color = MaterialTheme.colorScheme.onSurface) },
+        supportingContent = {
+            // A language pack's download drawn as Material 3 Expressive's wavy line across the row, through this app's
+            // port of it, the percentage above it
+            // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/WavyProgressIndicator.kt#LinearWavyProgressIndicator
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(summary, color = if (error) LocalGlass.current?.errorTint ?: MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                AnimatedVisibility(
+                    visible = progress != null,
+                    enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+                    exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.defaultEffectsSpec())
+                ) {
+                    LinearWavyProgress(progress = { progress ?: 1f }, modifier = Modifier.fillMaxWidth())
+                }
+            }
+        },
+        trailingContent = trailing,
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier = modifier
     )
 }
 

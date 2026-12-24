@@ -1,14 +1,18 @@
 package com.yaz.language.screenshot
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.yaz.language.core.voice.SpeechModel
 import com.yaz.language.feature.models.LanguageRow
 import com.yaz.language.feature.models.ModelsActions
 import com.yaz.language.feature.models.ModelsContent
+import com.yaz.language.feature.models.RepairRow
 import com.yaz.language.feature.models.SpeechUi
 import com.yaz.language.translate.DownloadStatus
 import com.yaz.language.translate.Language
@@ -96,4 +100,41 @@ class ModelsScreenshotTest : ScreenshotBase() {
     // A running download, taken from this test's own cases above (https://github.com/213YaZ786/Language/blob/main/app/src/test/java/com/yaz/language/screenshot/ModelsScreenshotTest.kt#ModelsScreenshotTest)
     @Test
     fun fetching() = capture("models_fetching") { Models(fetching, rows = rowsGetting) }
+
+    // The repair's row at the head of the languages, the list brought up to it: missing files, their way back, a
+    // failure, the Network switch off (this test's own cases above)
+    // https://github.com/213YaZ786/Language/blob/main/app/src/test/java/com/yaz/language/screenshot/ModelsScreenshotTest.kt#ModelsScreenshotTest
+    private val phone = listOf("phone" to "w411dp-h914dp-420dpi")
+    private val missing = RepairRow(18_400_000L, null)
+
+    private fun repairing(
+        name: String,
+        repair: RepairRow,
+        networkAllowed: Boolean = true,
+        fontScale: Float = 1f,
+        screens: List<Pair<String, String>> = phone
+    ) = capture(name, screens = screens, interact = { compose.onNodeWithText("German").performScrollTo() }) {
+        DeviceConfigurationOverride(DeviceConfigurationOverride.FontScale(fontScale)) {
+            ModelsContent(
+                speech = done, rows = rows, networkAllowed = networkAllowed, focus = null, actions = ModelsActions(), repair = repair
+            )
+        }
+    }
+
+    @Test
+    fun repair() = repairing(
+        "models_repair", missing, screens = phone + ("tablet" to "w1280dp-h800dp-320dpi") + ("phone320" to "w320dp-h640dp-420dpi")
+    )
+
+    @Test
+    fun repairRunning() = repairing("models_repair_running", missing.copy(status = DownloadStatus.Running(done = 42L, total = 100L)))
+
+    @Test
+    fun repairFailed() = repairing("models_repair_failed", missing.copy(status = DownloadStatus.Failed("offline")))
+
+    @Test
+    fun repairNetworkOff() = repairing("models_repair_network_off", missing, networkAllowed = false)
+
+    @Test
+    fun repairHugeFont() = repairing("models_repair_huge_font", missing, fontScale = 2f)
 }

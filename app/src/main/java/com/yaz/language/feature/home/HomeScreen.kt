@@ -423,13 +423,7 @@ internal fun HomeContent(
  */
 @Composable
 private fun LanguageBar(ui: TranslateUi, onSource: () -> Unit, onTarget: () -> Unit, onSwap: () -> Unit) {
-    val source = ui.source
-    val detected = ui.detected
-    val sourceName = when {
-        source != null -> source.localizedName()
-        detected != null -> stringResource(R.string.detected_name, detected.localizedName())
-        else -> stringResource(R.string.detect)
-    }
+    val sourceName = sourceName(ui.source, ui.detected)
     val canSwap = ui.from != null && ui.target != null && ui.from != ui.target
     // The arrows turn half a turn at each swap.
     var turns by remember { mutableIntStateOf(0) }
@@ -451,6 +445,21 @@ private fun LanguageBar(ui: TranslateUi, onSource: () -> Unit, onTarget: () -> U
         }
         LanguagePill(ui.target?.localizedName().orEmpty(), onTarget, Modifier.weight(1f))
     }
+}
+
+/**
+ * What the source's pill reads, here and in the text panel: the pick, else the language found, else Detect. Moved out
+ * of the language bar unchanged
+ * https://raw.githubusercontent.com/213YaZ786/Language/main/app/src/main/java/com/yaz/language/feature/home/HomeScreen.kt#LanguageBar
+ */
+@Composable
+internal fun sourceName(source: Language?, detected: Language?): String {
+    val sourceName = when {
+        source != null -> source.localizedName()
+        detected != null -> stringResource(R.string.detected_name, detected.localizedName())
+        else -> stringResource(R.string.detect)
+    }
+    return sourceName
 }
 
 /** A language name on a pill of glass, centred; a long name wraps, the pill has a minimum height only. */

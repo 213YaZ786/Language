@@ -60,6 +60,8 @@
     <string name="delete">Delete</string>
     <string name="delete_title">Delete %1$s?</string>
     <string name="delete_text">Translations from and to it stop until you get it again. It frees %1$s.</string>
+    <string name="files_missing">Some files are missing</string>
+    <string name="repair">Repair</string>
 
     <!-- Home: the text field's cap -->
     <string name="input_clipped">Only the first 50 000 characters are translated.</string>
@@ -145,7 +147,8 @@
     <!-- The text panel: "Translate" in the text selection of an app, and text shared to Language. -->
     <string name="process_text_label">Translate</string>
     <string name="process_close">Close</string>
-    <string name="process_from_to">%1$s to %2$s</string>
+    <!-- A language button read aloud: "Translate from, French" -->
+    <string name="process_language_button">%1$s, %2$s</string>
     <string name="process_working">Translating</string>
     <string name="process_copy">Copy</string>
     <string name="process_copied">Copied</string>
