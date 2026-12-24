@@ -4,6 +4,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,7 +38,6 @@ import com.yaz.language.navigation.WidthClass
 import com.yaz.language.ui.component.ChoiceDialog
 import com.yaz.language.ui.component.FloatingFrame
 import com.yaz.language.ui.component.FloatingTop
-import com.yaz.language.ui.component.LargeTitle
 import com.yaz.language.ui.component.SettingsActionTile
 import com.yaz.language.ui.component.SettingsFoldedSections
 import com.yaz.language.ui.component.SettingsHeaderSpacer
@@ -214,12 +214,16 @@ internal fun SettingsContent(
             FloatingFrame(
                 bottom = 0.dp,
                 scroll = if (wide) detailScroll else compactScroll,
-                top = { FloatingTop(title) },
-                largeTitle = LargeTitle(title)
+                softEdge = true,
+                // The title small and centred on the top line: the sections start 16 dp under its row.
+                top = { FloatingTop(title) }
             ) { padding ->
+                // FloatingTop's 8 dp under its row are half of the 16: the header counts for 8 dp less.
+                val underRow = (padding.calculateTopPadding() - 8.dp).coerceAtLeast(0.dp)
                 if (wide) {
                     SettingsListDetail(
-                        padding = padding,
+                        // SettingsListDetail adds its own 24 dp: 8 dp less again gives the 16.
+                        padding = PaddingValues(top = (underRow - 8.dp).coerceAtLeast(0.dp)),
                         sections = sections,
                         section = named,
                         onSection = { sectionId = it.id },
@@ -235,8 +239,8 @@ internal fun SettingsContent(
                             .verticalScroll(compactScroll)
                             .padding(horizontal = LocalReadableInset.current)
                     ) {
-                        SettingsHeaderSpacer(padding)
-                        Spacer(Modifier.height(24.dp))
+                        SettingsHeaderSpacer(PaddingValues(top = underRow))
+                        Spacer(Modifier.height(16.dp))
                         SettingsFoldedSections(sections, open = sections.firstOrNull { it.id == openId }, onOpen = { openId = it?.id.orEmpty() }) { which ->
                             val list = tilesOf(which)
                             if (list.isNotEmpty()) SettingsTileGrid(list)

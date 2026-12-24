@@ -600,6 +600,29 @@ fun rememberDialogNameState(initial: String = "", selectAll: Boolean = false): T
     rememberTextFieldState(initial, if (selectAll) TextRange(0, initial.length) else TextRange(initial.length))
 
 /**
+ * The floating label's colour of a field in a dialog: [DialogNameField]'s own lines, taken out as they are so that an
+ * app's own field (Notes' password) reads the same. Material's primary is unmeasured on the dialog's translucent pane
+ * (4.34 for 4.5 on the muted words dialog): the colour is taken by its ratio (ZoneSurface's readableOver) against the
+ * worst the pane can lie on, the strongest content of the screen (onSurface) under BlurBehind's dim, then dialogGlass's
+ * tint.
+ * https://raw.githubusercontent.com/213YaZ786/SMS/main/app/src/main/java/com/yaz/sms/ui/component/ZoneDialog.kt#DialogNameField
+ * not ported: DialogNameField (in shared/base/main/ui/component/ZoneDialog.kt.tpl#DialogNameField)
+ */
+@Composable
+internal fun focusedLabelColor(): Color {
+    val glass = LocalGlass.current
+    val scheme = MaterialTheme.colorScheme
+    val pane = scheme.surfaceContainerHigh
+    val ground = if (glass == null || !rememberCrossWindowBlur()) pane else washedGround(
+        scheme.onSurface,
+        Color.Black.copy(alpha = if (glass.dark) 0.56f else 0.23f),
+        pane.copy(alpha = if (glass.dark) 0.62f else 0.72f)
+    )
+    val labelColor = readableOver(ground, scheme.primary, scheme.onPrimaryContainer, LABEL_CONTRAST, third = scheme.onSurface)
+    return labelColor
+}
+
+/**
  * A name field for a dialog: an outlined field the dialog's width, text and cursor at the start
  * (the dialog's centred text slot does not reach it), its [label] rising onto the outline, focused
  * with the keyboard open when the dialog opens, Done calls [onDone], 255 characters at most, first
@@ -626,21 +649,8 @@ fun DialogNameField(
         requester.requestFocus()
         keyboard?.show()
     }
-    // The floating label is Material's primary, unmeasured on the dialog's translucent pane (4.34 for 4.5 on the muted
-    // words dialog). Its colour is taken by its ratio (ZoneSurface's readableOver) against the worst the pane can lie
-    // on: the strongest content of the screen (onSurface) under BlurBehind's dim, then dialogGlass's tint.
-    // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/OutlinedTextField.kt#OutlinedTextField
-    val glass = LocalGlass.current
-    val scheme = MaterialTheme.colorScheme
-    val pane = scheme.surfaceContainerHigh
-    val ground = if (glass == null || !rememberCrossWindowBlur()) pane else washedGround(
-        scheme.onSurface,
-        Color.Black.copy(alpha = if (glass.dark) 0.56f else 0.23f),
-        pane.copy(alpha = if (glass.dark) 0.62f else 0.72f)
-    )
-    val labelColor = readableOver(ground, scheme.primary, scheme.onPrimaryContainer, LABEL_CONTRAST, third = scheme.onSurface)
     OutlinedTextField(
-        colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(focusedLabelColor = labelColor),
+        colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(focusedLabelColor = focusedLabelColor()),
         state = state,
         lineLimits = TextFieldLineLimits.SingleLine,
         // Material's OutlinedTextField gives its label slot the animated label style through LocalTextStyle and
