@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentResolver
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -75,7 +76,7 @@ class TranscribeActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Out of screenshots under Android's Advanced Protection alone (core/common/AdvancedProtection)
         window.setSecureScreen(AdvancedProtection.isOn(this))
-        val uri =IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.takeIf { foreign(it) }
+        val uri =IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.takeIf { foreign(this, it) }
         if (uri == null) {
             finish()
             return
@@ -84,14 +85,24 @@ class TranscribeActivity : ComponentActivity() {
         setContent { AppSurface { TranscriptScreen(model, onEngine = ::openVoice) } }
     }
 
-    /** Another app's content:// only (the content resolver risks page above). */
-    private fun foreign(uri: Uri): Boolean =
-        uri.scheme == ContentResolver.SCHEME_CONTENT && uri.authority?.startsWith(packageName) == false
-
     private fun openVoice() {
         startActivity(Intent(this, MainActivity::class.java))
         finish()
     }
+}
+
+/** Another app's content:// only (the content resolver risks page above). */
+internal fun foreign(ctx: Context, uri: Uri): Boolean =
+    uri.scheme == ContentResolver.SCHEME_CONTENT && !belongsToCurrentApplication(ctx, uri)
+
+/**
+ * Whether the URI targets this app, by its authority's name, the user Android drops before it opens the provider left
+ * out. No authority is refused as ours.
+ * https://developer.android.com/privacy-and-security/risks/content-resolver#belongsToCurrentApplication
+ */
+private fun belongsToCurrentApplication(ctx: Context, uri: Uri): Boolean {
+    val authority: String = uri.authority.orEmpty().substringAfterLast('@')
+    return authority.isEmpty() || authority == ctx.packageName || authority.startsWith("${ctx.packageName}.")
 }
 
 /**

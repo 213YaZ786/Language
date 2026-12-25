@@ -7,3 +7,5 @@ Cancel a dictation in the voice keyboard.
 Fixes
 The same ground, lists and titles as our other apps.
 A damaged language is found and fetched again.
+Security
+A shared sound can no longer name one of the app's own files.
